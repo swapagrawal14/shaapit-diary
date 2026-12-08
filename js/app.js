@@ -1,0 +1,626 @@
+/* Shaapit Diary — live scene engine. Dr. Swapnil Agrawal.
+   No libraries. Sections: geometry, scene, writing, queue/names, chat (YouTube Data API v3), demo, audio, phone helpers, settings. */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var params = new URLSearchParams(location.search);
+  var TEST = params.get('test') === '1';
+  var log = function () { if (TEST) console.log.apply(console, ['[SD]'].concat([].slice.call(arguments))); };
+
+  /* ---------------- storage (never throws) ---------------- */
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem('shaapit.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem('shaapit.' + k, JSON.stringify(v)); } catch (e) { } }
+  };
+
+  /* ---------------- geometry: quad homography -> CSS matrix3d ---------------- */
+  // Plate corners measured on the 1920x1080 plate.
+  var S = 1.40625, O = 7.5; // plate_raw (1376x768) -> stage
+  function P(x, y) { return [x * S - O, y * S]; }
+  var QUADS = {
+    right: { w: 900, h: 1200, q: [P(527, 412), P(802, 344), P(1125, 540), P(777, 647)] },
+    left: { w: 900, h: 1200, q: [P(197, 490), P(520, 418), P(772, 645), P(330, 770)] },
+    card: { w: 400, h: 260, q: [P(54, 43), P(233, 25), P(246, 131), P(70, 158)] }
+  };
+  function solve(A, b) { // gaussian elimination
+    var n = b.length, i, j, k;
+    for (i = 0; i < n; i++) {
+      var max = i; for (j = i + 1; j < n; j++) if (Math.abs(A[j][i]) > Math.abs(A[max][i])) max = j;
+      var t = A[i]; A[i] = A[max]; A[max] = t; t = b[i]; b[i] = b[max]; b[max] = t;
+      for (j = i + 1; j < n; j++) { var f = A[j][i] / A[i][i]; b[j] -= f * b[i]; for (k = i; k < n; k++) A[j][k] -= f * A[i][k]; }
+    }
+    var x = new Array(n);
+    for (i = n - 1; i >= 0; i--) { var s = b[i]; for (j = i + 1; j < n; j++) s -= A[i][j] * x[j]; x[i] = s / A[i][i]; }
+    return x;
+  }
+  function homography(w, h, q) {
+    var src = [[0, 0], [w, 0], [w, h], [0, h]], A = [], b = [];
+    for (var i = 0; i < 4; i++) {
+      var x = src[i][0], y = src[i][1], u = q[i][0], v = q[i][1];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+    }
+    var hh = solve(A, b); hh.push(1); return hh; // a b c d e f g h 1
+  }
+  function toCss(H) {
+    return 'matrix3d(' + [H[0], H[3], 0, H[6], H[1], H[4], 0, H[7], 0, 0, 1, 0, H[2], H[5], 0, 1].join(',') + ')';
+  }
+  function mapPt(H, x, y) { var z = H[6] * x + H[7] * y + 1; return [(H[0] * x + H[1] * y + H[2]) / z, (H[3] * x + H[4] * y + H[5]) / z]; }
+  var HM = {};
+  Object.keys(QUADS).forEach(function (k) { var Q = QUADS[k]; HM[k] = homography(Q.w, Q.h, Q.q); });
+  $('rightPlane').style.transform = toCss(HM.right);
+  $('leftPlane').style.transform = toCss(HM.left);
+  $('cardPlane').style.transform = toCss(HM.card);
+
+  /* ---------------- stage fit ---------------- */
+  var cover = store.get('cover', false);
+  function fit() {
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var s = cover ? Math.max(vw / 1920, vh / 1080) : Math.min(vw / 1920, vh / 1080);
+    var st = $('stage');
+    st.style.transform = 'translate(' + ((vw - 1920 * s) / 2) + 'px,' + ((vh - 1080 * s) / 2) + 'px) scale(' + s + ')';
+  }
+  window.addEventListener('resize', fit); window.addEventListener('orientationchange', function () { setTimeout(fit, 250); });
+  fit();
+
+  /* ---------------- helpers ---------------- */
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var ease = { inOut: function (t) { return t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }, out: function (t) { return 1 - Math.pow(1 - t, 3); } };
+  function tween(ms, fn, e) {
+    e = e || ease.inOut;
+    return new Promise(function (res) {
+      var t0 = performance.now();
+      (function step(now) { var t = Math.min(1, (now - t0) / ms); fn(e(t), t); if (t < 1) requestAnimationFrame(step); else res(); })(t0);
+    });
+  }
+  var isDeva = function (s) { return /[\u0900-\u097F]/.test(s); };
+  function hash(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+
+  /* ---------------- hand ---------------- */
+  var hand = $('hand');
+  var TIP = [34, 653], HS = 0.97, BASE_ROT = 7.5;
+  var REST = { x: 1452, y: 706, rot: 10, lift: 0 };
+  var hs = { x: REST.x, y: REST.y, rot: REST.rot, lift: 0 };
+  var idleOn = true, tIdle = 0;
+  function applyHand(extraX, extraY, extraR) {
+    var s = HS * (1 + hs.lift * 0.05);
+    hand.style.transform = 'translate(' + (hs.x + (extraX || 0) + hs.lift * 30) + 'px,' + (hs.y + (extraY || 0) - hs.lift * 46) + 'px) rotate(' +
+      (BASE_ROT + hs.rot + (extraR || 0)) + 'deg) scale(' + s + ') translate(' + (-TIP[0]) + 'px,' + (-TIP[1]) + 'px)';
+  }
+  function idleLoop(now) {
+    if (idleOn) {
+      tIdle = now / 1000;
+      applyHand(Math.sin(tIdle * 0.9) * 5, Math.sin(tIdle * 1.3) * 4 + Math.sin(tIdle * 0.37) * 3, Math.sin(tIdle * 0.7) * 1.2);
+    }
+    requestAnimationFrame(idleLoop);
+  }
+  applyHand(); requestAnimationFrame(idleLoop);
+  function moveHand(to, ms) {
+    var from = { x: hs.x, y: hs.y, rot: hs.rot, lift: hs.lift };
+    return tween(ms, function (k) {
+      hs.x = from.x + (to.x - from.x) * k; hs.y = from.y + (to.y - from.y) * k;
+      hs.rot = from.rot + ((to.rot == null ? from.rot : to.rot) - from.rot) * k;
+      hs.lift = from.lift + ((to.lift == null ? from.lift : to.lift) - from.lift) * k;
+      // arc: lift in the middle of a travel
+      var arc = Math.sin(Math.PI * k) * (to.arc || 0);
+      applyHand(0, -arc, 0);
+    });
+  }
+
+  /* ---------------- writing ---------------- */
+  var cv = $('ink'), ctx = cv.getContext('2d');
+  var CW = cv.width, CH = cv.height, CANVAS_TOP = 230; // canvas sits at local y 300 in the right page plane
+  var off = document.createElement('canvas'); off.width = CW; off.height = CH;
+  var octx = off.getContext('2d', { willReadFrequently: true });
+  function fontFor(name, size) { return isDeva(name) ? '400 ' + Math.round(size * 0.82) + "px 'SD Deva'" : size + "px 'SD Script'"; }
+  function renderName(name) {
+    var size = 290, x0 = 45, maxW = 800, baseY = 285;
+    octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, CW, CH);
+    octx.font = fontFor(name, size);
+    while (octx.measureText(name).width > maxW && size > 110) { size -= 6; octx.font = fontFor(name, size); }
+    var w = octx.measureText(name).width;
+    var x = x0 + Math.max(0, (maxW - w) * 0.35);
+    octx.textBaseline = 'alphabetic';
+    // ink bleed
+    octx.shadowColor = 'rgba(30,8,6,.45)'; octx.shadowBlur = 2.5;
+    var g = octx.createLinearGradient(0, baseY - size * .8, 0, baseY + size * .3);
+    g.addColorStop(0, '#2a1512'); g.addColorStop(.55, '#0e0907'); g.addColorStop(1, '#1d0d0a');
+    octx.fillStyle = g; octx.fillText(name, x, baseY);
+    octx.shadowBlur = 0;
+    // glossy highlight on top half of strokes
+    octx.globalCompositeOperation = 'source-atop';
+    var hg = octx.createLinearGradient(0, baseY - size * .7, 0, baseY);
+    hg.addColorStop(0, 'rgba(255,240,230,.0)'); hg.addColorStop(.35, 'rgba(255,240,230,.16)'); hg.addColorStop(.5, 'rgba(255,240,230,0)');
+    octx.fillStyle = hg; octx.fillRect(0, 0, CW, CH);
+    octx.globalCompositeOperation = 'source-over';
+    // column profile for the pen path
+    var data = octx.getImageData(0, 0, CW, CH).data, cols = [], xs = -1, xe = -1;
+    for (var cx = 0; cx < CW; cx++) {
+      var top = -1, bot = -1;
+      for (var cy = 0; cy < CH; cy += 2) { if (data[(cy * CW + cx) * 4 + 3] > 60) { if (top < 0) top = cy; bot = cy; } }
+      cols.push(top < 0 ? null : [top, bot]);
+      if (top >= 0) { if (xs < 0) xs = cx; xe = cx; }
+    }
+    return { cols: cols, xs: xs, xe: xe, size: size, baseY: baseY };
+  }
+  function penPath(R) {
+    // time weight per column: ink columns slow, gaps fast; head y bobs between stroke top and bottom
+    var pts = [], period = R.size * 0.34, lastY = R.baseY - R.size * .25, cum = 0;
+    for (var x = R.xs; x <= R.xe; x++) {
+      var c = R.cols[x], y;
+      if (c) { var mid = (c[0] + c[1]) / 2, half = Math.min(R.size * .42, (c[1] - c[0]) / 2); y = mid + half * Math.sin((x - R.xs) / period * Math.PI * 2); }
+      else y = R.baseY - R.size * .18;
+      lastY = lastY + (y - lastY) * 0.35; // smooth
+      cum += c ? 1 : 0.3;
+      pts.push({ x: x, y: lastY, t: cum });
+    }
+    pts.forEach(function (p) { p.t /= cum; });
+    return pts;
+  }
+  function headAt(pts, k) { // binary search by time
+    var lo = 0, hi = pts.length - 1;
+    while (hi - lo > 1) { var m = (lo + hi) >> 1; if (pts[m].t < k) lo = m; else hi = m; }
+    return pts[hi];
+  }
+  function toStage(lx, ly) { return mapPt(HM.right, lx, ly + CANVAS_TOP); }
+  var SLANT = Math.tan(17 * Math.PI / 180);
+  function drawReveal(hx, hy) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, CW, CH);
+    ctx.save(); ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(hx + hy * SLANT + 2, 0); ctx.lineTo(hx - (CH - hy) * SLANT + 2, CH); ctx.lineTo(0, CH); ctx.closePath();
+    ctx.clip(); ctx.drawImage(off, 0, 0); ctx.restore();
+  }
+
+  var prophecyEl = $('prophecy'), sealEl = $('seal'), beadEl = $('bead');
+  function prophecyFor(name) {
+    var L = window.SD_PROPHECIES || ['Diary ne tumhara naam yaad rakh liya.'];
+    var line = L[hash(name.toLowerCase()) % L.length];
+    return line.replace(/\{name\}/g, name);
+  }
+
+  async function writeName(name) {
+    await ensureFont(name);
+    var R = renderName(name);
+    if (R.xs < 0) return;
+    var pts = penPath(R), dur = Math.min(4000, Math.max(2500, 1900 + name.length * 190));
+    // approach the first stroke
+    var p0 = pts[0], s0 = toStage(p0.x, p0.y);
+    idleOn = false;
+    await moveHand({ x: s0[0], y: s0[1], rot: 0, lift: 0, arc: 40 }, 650);
+    audio.scratch(true);
+    var lastS = s0;
+    await tween(dur, function (k) {
+      var p = headAt(pts, k), s = toStage(p.x, p.y);
+      drawReveal(p.x, p.y);
+      var t = performance.now() / 1000;
+      hs.x = s[0]; hs.y = s[1];
+      var speed = Math.hypot(s[0] - lastS[0], s[1] - lastS[1]); lastS = s;
+      audio.scratchLevel(Math.min(1, speed / 9) * (R.cols[p.x] ? 1 : 0.15));
+      applyHand(0, 0, Math.sin(t * 9) * 1.4 + (p.y - R.baseY) * 0.02);
+    }, function (t) { return t < .06 ? t * t / .12 : (t > .94 ? 1 - (1 - t) * (1 - t) / .12 : t); });
+    drawReveal(CW + 400, CH / 2);
+    audio.scratch(false);
+    // red ink bead at the end of the last stroke
+    var lastCol = R.cols[R.xe];
+    beadEl.style.left = (R.xe + 10) + 'px';
+    beadEl.style.top = (CANVAS_TOP + (lastCol ? lastCol[1] : R.baseY) - 14) + 'px';
+    beadEl.classList.add('on');
+    audio.drip();
+    // lift away to rest
+    await moveHand({ x: REST.x, y: REST.y, rot: REST.rot, lift: 1, arc: 60 }, 750);
+    moveHand({ x: REST.x, y: REST.y, rot: REST.rot, lift: 0 }, 500).then(function () { idleOn = true; });
+  }
+
+  var fontReady = {};
+  function ensureFont(name) {
+    var f = fontFor(name, 100), key = f;
+    if (fontReady[key]) return Promise.resolve();
+    if (!document.fonts || !document.fonts.load) return Promise.resolve();
+    return document.fonts.load(f, name).then(function () { fontReady[key] = 1; }).catch(function () { });
+  }
+
+  async function prophesy(name) {
+    prophecyEl.textContent = prophecyFor(name);
+    prophecyEl.classList.remove('on', 'fadeout'); void prophecyEl.offsetWidth; prophecyEl.classList.add('on');
+    await sleep(1700);
+    sealEl.classList.remove('stamp', 'fadeout'); void sealEl.offsetWidth; sealEl.classList.add('stamp');
+    await sleep(340);
+    audio.thump();
+    var w = $('world'); w.classList.remove('thump'); void w.offsetWidth; w.classList.add('thump');
+    await sleep(420);
+  }
+
+  async function clearPage(name) {
+    audio.swish();
+    [cv, prophecyEl, sealEl, beadEl].forEach(function (el) { el.classList.add('fadeout'); });
+    pushHistory(name);
+    await sleep(900);
+    ctx.clearRect(0, 0, CW, CH);
+    prophecyEl.classList.remove('on'); prophecyEl.textContent = '';
+    sealEl.classList.remove('stamp'); beadEl.classList.remove('on');
+    [cv, prophecyEl, sealEl, beadEl].forEach(function (el) { el.classList.remove('fadeout'); });
+  }
+
+  /* ---------------- left page history ---------------- */
+  var hist = store.get('history', []);
+  var AGE_OP = [1, .78, .58, .42, .28];
+  function renderHistory(animateFirst) {
+    var ol = $('history'); ol.innerHTML = '';
+    hist.slice(0, 5).forEach(function (n, i) {
+      var li = document.createElement('li'); li.textContent = n; if (isDeva(n)) li.className = 'deva';
+      li.style.opacity = AGE_OP[i];
+      if (i === 0 && animateFirst) { li.classList.add('enter'); requestAnimationFrame(function () { requestAnimationFrame(function () { li.classList.remove('enter'); }); }); }
+      ol.appendChild(li);
+    });
+  }
+  function pushHistory(n) { hist.unshift(n); hist = hist.slice(0, 5); store.set('history', hist); renderHistory(true); }
+  renderHistory(false);
+
+  /* ---------------- counter ---------------- */
+  function todayKey() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+  var counter = store.get('counter', { day: todayKey(), n: 0 });
+  function bumpCount() {
+    if (counter.day !== todayKey()) counter = { day: todayKey(), n: 0 };
+    counter.n++; store.set('counter', counter); $('countNum').textContent = counter.n;
+  }
+  if (counter.day !== todayKey()) counter = { day: todayKey(), n: 0 };
+  $('countNum').textContent = counter.n;
+
+  /* ---------------- names: filter + queue ---------------- */
+  var LISTS = window.SD_LISTS || { EXACT: [], CONTAINS: [], NOT_NAMES: [] };
+  var collapse = function (s) { return s.toLowerCase().replace(/(.)\1+/g, '$1'); };
+  var EXACT = {}, NOTN = {};
+  LISTS.EXACT.forEach(function (w) { EXACT[collapse(w)] = 1; });
+  var NOTC = {};
+  LISTS.NOT_NAMES.forEach(function (w) { NOTN[w.toLowerCase()] = 1; NOTC[collapse(w)] = 1; });
+  // a word is 'not a name' if it is listed, or is a stretched listed word ("hiiii", "brooo"); plain collapse would turn Meera into mera
+  var notName = function (w) { var l = w.toLowerCase(); return !!(NOTN[l] || (/(.)\1\1/.test(l) && NOTC[collapse(l)])); };
+  var CONTAINS = LISTS.CONTAINS.map(collapse);
+  function isAbusive(name) {
+    var words = name.split(/\s+/), joined = collapse(words.join(''));
+    if (EXACT[joined]) return true;
+    for (var i = 0; i < words.length; i++) if (EXACT[collapse(words[i])]) return true;
+    for (var j = 0; j < CONTAINS.length; j++) if (joined.indexOf(CONTAINS[j]) >= 0) return true;
+    return false;
+  }
+  var PREFIX = /^(?:(?:hi|hii|hello|hey|namaste|hlo)\s+)?(?:(?:my\s+name\s+is|my\s+name|name\s+is|naam\s+hai|mera\s+naam|mera\s+name|meri\s+naam|naam|name|i\s+am|i'm|im|main|mai|me|मेरा\s+नाम|नाम)(?:\s*[:\-–]\s*|\s+))?/i;
+  var SUFFIX = /\s+(?:hai|he|h|hu|hoon|hun|here|ji|है|हूँ|हूं)$/i;
+  function extractName(text) {
+    if (!text) return null;
+    var t = String(text).normalize('NFC');
+    if (/(https?:|www\.|\.(com|in|net|org|ly|gg|io|me|xyz|co)\b|@\w)/i.test(t)) return null;
+    t = t.replace(/:[a-z0-9_\-]+:/gi, ' ');                 // YouTube :emoji: codes
+    t = t.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}\u{2B00}-\u{2BFF}]/gu, ' '); // emoji
+    t = t.replace(/[.!?,~*'"“”‘’()\[\]{}|_\-–—:;।]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!t || /\d/.test(t)) return null;
+    t = t.replace(PREFIX, '').replace(SUFFIX, '').trim();
+    var words = t.split(' ').filter(Boolean);
+    if (words.length < 1 || words.length > 2) return null;
+    var latin = /^[A-Za-z]+$/, deva = /^[\u0900-\u097F]+$/;
+    var allLatin = words.every(function (w) { return latin.test(w); }), allDeva = words.every(function (w) { return deva.test(w) && /[\u0904-\u0939\u0958-\u0961\u0972-\u097F]/.test(w); });
+    if (!allLatin && !allDeva) return null;
+    var letters = words.join('').length; // UTF-16 length is fine for Latin + Devanagari (BMP)
+    if (letters < 2 || letters > 20) return null;
+    if (words.some(notName)) return null;
+    if (allLatin && words.some(function (w) { return /^(.)\1+$/i.test(w) || !/[aeiouy]/i.test(w); })) return null; // "aaaa", "xyz"
+    if (allLatin) words = words.map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase(); });
+    var name = words.join(' ');
+    if (isAbusive(name)) return null;
+    return name;
+  }
+  var queue = [], recent = {}, authors = {}, QMAX = 60, DEDUPE_MS = 20 * 60 * 1000, AUTHOR_MS = 3 * 60 * 1000;
+  var stats = { seen: 0, accepted: 0, rejected: 0, lastRejected: [] };
+  function offer(text, author, source) {
+    stats.seen++;
+    var name = extractName(text), now = Date.now();
+    var why = null;
+    if (!name) why = 'filtered';
+    else if (recent[name.toLowerCase()] && now - recent[name.toLowerCase()] < DEDUPE_MS) why = 'duplicate';
+    else if (author && authors[author] && now - authors[author] < AUTHOR_MS) why = 'author-cooldown';
+    else if (queue.length >= QMAX) why = 'queue-full';
+    if (why) { stats.rejected++; stats.lastRejected.unshift(why + ': ' + String(text).slice(0, 40)); stats.lastRejected.length = Math.min(stats.lastRejected.length, 6); log('reject', why, text); return null; }
+    recent[name.toLowerCase()] = now; if (author) authors[author] = now;
+    queue.push({ name: name, src: source || 'chat' }); stats.accepted++;
+    log('accept', name, source); renderQueue(); kick();
+    return name;
+  }
+  function renderQueue() {
+    var ol = $('queueList'); ol.innerHTML = '';
+    var real = queue.slice(0, 4);
+    if (!real.length) { var e = document.createElement('li'); e.className = 'empty'; e.textContent = 'Diary intezaar kar rahi hai... chat mein naam likho'; ol.appendChild(e); return; }
+    real.forEach(function (q) { var li = document.createElement('li'); li.textContent = q.name; if (isDeva(q.name)) li.className = 'deva'; ol.appendChild(li); });
+    if (queue.length > 4) { var m = document.createElement('li'); m.className = 'more'; m.textContent = '+' + (queue.length - 4) + ' aur intezaar mein'; ol.appendChild(m); }
+  }
+  renderQueue();
+
+  /* ---------------- main loop ---------------- */
+  var waiter = null, busy = false, lastRealName = Date.now();
+  function kick() { if (waiter) { var w = waiter; waiter = null; w(); } }
+  function waitForWork(ms) { return new Promise(function (r) { waiter = r; setTimeout(function () { if (waiter === r) { waiter = null; r(); } }, ms); }); }
+  async function loop() {
+    await sleep(TEST && params.get('firstdelay') ? +params.get('firstdelay') : 1600);
+    for (;;) {
+      if (!queue.length) {
+        if (demo.shouldFeed()) { demo.feed(); }
+        else { await waitForWork(1500); continue; }
+      }
+      var item = queue.shift(); renderQueue();
+      if (item.src !== 'demo') lastRealName = Date.now();
+      busy = true; state.current = item.name;
+      try {
+        await writeName(item.name);
+        await prophesy(item.name);
+        bumpCount();
+        await sleep(queue.length > 3 ? 2600 : 4600);
+        await clearPage(item.name);
+      } catch (e) { report('scene error: ' + e.message); }
+      busy = false; state.current = null;
+      await sleep(queue.length ? 500 : 1800);
+    }
+  }
+
+  /* ---------------- demo ---------------- */
+  var DEMO = ['Meera', 'Aarav', 'Ananya', 'Kabir', 'Ishita', 'Rohan', 'Oliver', 'Zoya', 'मीरा', 'Vihaan', 'Sophia', 'Arjun', 'Tanvi',
+    'आरव', 'Emma', 'Farhan', 'Riya', 'Liam', 'Kunal', 'अनन्या', 'Aisha', 'Dev', 'Sneha', 'Noah', 'Priya', 'कबीर', 'Aditya', 'Sara', 'Vikram', 'राधिका'];
+  var demoIdx = hash(String(Date.now())) % DEMO.length;
+  var demo = {
+    shouldFeed: function () {
+      if (cfg.mode !== 'live') return true;           // demo mode
+      if (!chat.healthy) return true;                 // API failing -> never an empty stream
+      return cfg.demoQuiet && Date.now() - lastRealName > 60000;
+    },
+    feed: function () {
+      var n = DEMO[demoIdx++ % DEMO.length];
+      queue.push({ name: n, src: 'demo' }); renderQueue();
+    }
+  };
+
+  /* ---------------- settings ---------------- */
+  function parseVideoId(s) {
+    s = (s || '').trim(); if (!s) return '';
+    var m = s.match(/(?:v=|youtu\.be\/|\/live\/|\/shorts\/|\/embed\/)([A-Za-z0-9_-]{11})/); if (m) return m[1];
+    return /^[A-Za-z0-9_-]{11}$/.test(s) ? s : s;
+  }
+  var cfg = Object.assign({ key: '', vid: '', chan: '', demoQuiet: true, mode: 'demo', sound: false }, store.get('cfg', {}));
+  if (params.get('key')) cfg.key = params.get('key');
+  if (params.get('v')) cfg.vid = parseVideoId(params.get('v'));
+  if (params.get('channel')) cfg.chan = params.get('channel');
+  if (params.get('demo') === '1') cfg.mode = 'demo'; else if (cfg.key && (cfg.vid || cfg.chan)) cfg.mode = 'live';
+  if (params.get('key') || params.get('v')) {
+    store.set('cfg', cfg);
+    // keep the key out of the address bar (it would be visible on stream)
+    try { if (!TEST) history.replaceState(null, '', location.pathname); } catch (e) { }
+  }
+  function saveCfg() { store.set('cfg', cfg); }
+
+  var state = { current: null };
+  var lastError = '';
+  function report(msg) { lastError = new Date().toLocaleTimeString() + ' ' + msg; log('error', msg); }
+
+  /* ---------------- chat: YouTube Data API v3 ---------------- */
+  var API = 'https://www.googleapis.com/youtube/v3/';
+  var BUDGET = 9500; // of 10,000 free units/day; liveChatMessages.list = 5 units, videos.list = 1, search.list uses its own bucket
+  function ptParts() {
+    try {
+      var f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+      var o = {}; f.formatToParts(new Date()).forEach(function (p) { o[p.type] = p.value; });
+      return { day: o.year + '-' + o.month + '-' + o.day, secsLeft: 86400 - ((+o.hour % 24) * 3600 + (+o.minute) * 60 + (+o.second)) };
+    } catch (e) { return { day: new Date().toISOString().slice(0, 10), secsLeft: 43200 }; }
+  }
+  var quota = store.get('quota', { day: '', used: 0 });
+  function spend(u) { var p = ptParts(); if (quota.day !== p.day) quota = { day: p.day, used: 0 }; quota.used += u; store.set('quota', quota); }
+  function unitsLeft() { var p = ptParts(); if (quota.day !== p.day) return BUDGET; return BUDGET - quota.used; }
+
+  var chat = {
+    healthy: false, chatId: null, pageToken: null, first: true, timer: null, backoff: 15000, lastPoll: null, nextMs: 0, polls: 0,
+    stop: function () { clearTimeout(chat.timer); chat.timer = null; chat.healthy = false; },
+    start: function () {
+      chat.stop(); chat.chatId = null; chat.pageToken = null; chat.first = true; chat.backoff = 15000;
+      if (cfg.mode !== 'live' || !cfg.key) return;
+      chat.resolve();
+    },
+    call: function (path, units) {
+      spend(units);
+      return fetch(API + path + '&key=' + encodeURIComponent(cfg.key), { cache: 'no-store' }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok) { var reason = (j.error && j.error.errors && j.error.errors[0] && j.error.errors[0].reason) || ('http ' + r.status); var err = new Error(reason); err.status = r.status; throw err; }
+          return j;
+        });
+      });
+    },
+    resolve: async function () {
+      try {
+        var vid = cfg.vid;
+        if (!vid && cfg.chan) vid = await chat.findLive();
+        if (!vid) throw new Error('video ID nahi mila');
+        var j = await chat.call('videos?part=liveStreamingDetails&id=' + encodeURIComponent(vid), 1);
+        var it = j.items && j.items[0], id = it && it.liveStreamingDetails && it.liveStreamingDetails.activeLiveChatId;
+        if (!id) {
+          if (cfg.chan) { var v2 = await chat.findLive(); if (v2 && v2 !== vid) { cfg.vid = v2; saveCfg(); return chat.resolve(); } }
+          throw new Error('is video pe active live chat nahi hai');
+        }
+        chat.chatId = id; chat.first = true; chat.pageToken = null; chat.backoff = 15000;
+        chat.poll();
+      } catch (e) { chat.fail(e, 60000); }
+    },
+    findLive: async function () {
+      var j = await chat.call('search?part=id&type=video&eventType=live&channelId=' + encodeURIComponent(cfg.chan), 0);
+      return j.items && j.items[0] && j.items[0].id && j.items[0].id.videoId;
+    },
+    poll: async function () {
+      if (cfg.mode !== 'live') return;
+      if (unitsLeft() < 5) { report('aaj ka free quota khatam; reset Pacific midnight pe (IST dopahar ~12:30-1:30)'); chat.healthy = false; chat.timer = setTimeout(chat.poll, Math.min(ptParts().secsLeft * 1000 + 60000, 3600000)); return; }
+      try {
+        var q = 'liveChat/messages?liveChatId=' + encodeURIComponent(chat.chatId) + '&part=snippet,authorDetails&maxResults=200' + (chat.pageToken ? '&pageToken=' + encodeURIComponent(chat.pageToken) : '');
+        var j = await chat.call(q, 5);
+        chat.pageToken = j.nextPageToken || chat.pageToken; chat.lastPoll = new Date(); chat.polls++;
+        chat.healthy = true; chat.backoff = 15000;
+        if (chat.first) { chat.first = false; log('backlog skipped', (j.items || []).length); }
+        else (j.items || []).forEach(function (m) {
+          var sn = m.snippet || {}, au = m.authorDetails || {};
+          if (sn.type && sn.type !== 'textMessageEvent') return;
+          var txt = sn.displayMessage || (sn.textMessageDetails && sn.textMessageDetails.messageText) || '';
+          offer(txt, au.channelId || sn.authorChannelId || '', 'chat');
+        });
+        chat.timer = setTimeout(chat.poll, chat.interval(j.pollingIntervalMillis));
+      } catch (e) {
+        if (e.message === 'quotaExceeded' || e.message === 'dailyLimitExceeded') { quota.used = BUDGET; store.set('quota', quota); return chat.fail(e, Math.min(ptParts().secsLeft * 1000 + 60000, 3600000)); }
+        if (/liveChatEnded|liveChatNotFound|liveChatDisabled|forbidden/i.test(e.message)) return chat.fail(e, 120000, true);
+        chat.fail(e, chat.backoff); chat.backoff = Math.min(chat.backoff * 2, 300000);
+      }
+    },
+    interval: function (apiMs) {
+      // never faster than 8s; never faster than YouTube asks; and paced so the free quota lasts until the daily reset
+      var userMin = Math.max(8000, (+cfg.minPoll || 8) * 1000);
+      if (TEST && params.get('pollms')) userMin = +params.get('pollms');
+      var p = ptParts(), polls = Math.max(1, unitsLeft() / 5), pace = p.secsLeft * 1000 / polls;
+      chat.nextMs = Math.round(Math.max(userMin, apiMs || 0, TEST && params.get('pollms') ? 0 : pace));
+      return chat.nextMs;
+    },
+    fail: function (e, retryMs, reresolve) {
+      chat.healthy = false; report('chat: ' + (e && e.message || e));
+      clearTimeout(chat.timer);
+      chat.timer = setTimeout(reresolve || !chat.chatId ? chat.resolve : chat.poll, retryMs);
+    }
+  };
+
+  /* ---------------- audio (procedural, after first tap) ---------------- */
+  var audio = (function () {
+    var ac = null, master, noise, scratchGain, enabled = store.get('sound', false);
+    function init() {
+      if (ac) return; var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      ac = new AC(); master = ac.createGain(); master.gain.value = enabled ? 0.9 : 0; master.connect(ac.destination);
+      var len = ac.sampleRate * 2, b = ac.createBuffer(1, len, ac.sampleRate), d = b.getChannelData(0);
+      for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; noise = b;
+      // room tone
+      var room = ac.createBufferSource(); room.buffer = noise; room.loop = true;
+      var lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 320;
+      var rg = ac.createGain(); rg.gain.value = 0.05; room.connect(lp); lp.connect(rg); rg.connect(master); room.start();
+      // scratch bed
+      var sc = ac.createBufferSource(); sc.buffer = noise; sc.loop = true;
+      var bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3600; bp.Q.value = 0.8;
+      var hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1400;
+      scratchGain = ac.createGain(); scratchGain.gain.value = 0; sc.connect(bp); bp.connect(hp); hp.connect(scratchGain); scratchGain.connect(master); sc.start();
+      crackle();
+    }
+    function burst(freq, type, dur, gain, q) {
+      if (!ac) return; var s = ac.createBufferSource(); s.buffer = noise;
+      var f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq; if (q) f.Q.value = q;
+      var g = ac.createGain(), t = ac.currentTime; g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random()); s.stop(t + dur + .05);
+    }
+    function crackle() { if (!ac) return; if (Math.random() < .6) burst(2500 + Math.random() * 2500, 'highpass', .03, .05); setTimeout(crackle, 500 + Math.random() * 2600); }
+    return {
+      init: init,
+      get enabled() { return enabled; },
+      toggle: function () { enabled = !enabled; store.set('sound', enabled); init(); if (ac) { ac.resume(); master.gain.setTargetAtTime(enabled ? 0.9 : 0, ac.currentTime, .05); } return enabled; },
+      resume: function () { if (ac && ac.state === 'suspended') ac.resume(); },
+      scratch: function (on) { if (ac && !on) scratchGain.gain.setTargetAtTime(0, ac.currentTime, .04); },
+      scratchLevel: function (v) { if (!ac) return; scratchGain.gain.setTargetAtTime((0.04 + 0.32 * v) * (0.75 + Math.random() * .5), ac.currentTime, .025); },
+      drip: function () { if (!ac) return; var o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.frequency.setValueAtTime(1300, t); o.frequency.exponentialRampToValueAtTime(500, t + .09); g.gain.setValueAtTime(.12, t); g.gain.exponentialRampToValueAtTime(.0001, t + .12); o.connect(g); g.connect(master); o.start(t); o.stop(t + .15); },
+      thump: function () {
+        if (!ac) return; var o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+        o.type = 'sine'; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(42, t + .2);
+        g.gain.setValueAtTime(.9, t); g.gain.exponentialRampToValueAtTime(.0001, t + .32); o.connect(g); g.connect(master); o.start(t); o.stop(t + .35);
+        burst(700, 'lowpass', .09, .5);
+      },
+      swish: function () { burst(1400, 'bandpass', .45, .12, .7); }
+    };
+  })();
+
+  /* ---------------- phone helpers ---------------- */
+  var wake = null;
+  async function keepAwake() {
+    try { if ('wakeLock' in navigator && document.visibilityState === 'visible' && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', function () { wake = null; }); } }
+    catch (e) { report('wake lock: ' + e.message); }
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { keepAwake(); audio.resume(); } });
+  keepAwake();
+
+  var controls = $('controls'), hideT = null;
+  function showControls() { controls.classList.add('show'); clearTimeout(hideT); hideT = setTimeout(function () { controls.classList.remove('show'); }, 4000); }
+  function fsUpdate() { $('btnFs').hidden = !!document.fullscreenElement || !document.documentElement.requestFullscreen; }
+  document.addEventListener('fullscreenchange', function () { fsUpdate(); setTimeout(fit, 120); });
+  fsUpdate();
+  $('btnFs').addEventListener('click', function () {
+    var el = document.documentElement;
+    if (el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(function () {
+      try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(function () { }); } catch (e) { }
+    }).catch(function (e) { report('fullscreen: ' + e.message); });
+  });
+  function soundLabel() { $('btnSound').textContent = 'Sound: ' + (audio.enabled ? 'on' : 'off'); }
+  soundLabel();
+  $('btnSound').addEventListener('click', function () { audio.toggle(); soundLabel(); });
+  $('btnGear').addEventListener('click', openSheet);
+
+  var pressT = null, firstTap = true;
+  var vp = $('viewport');
+  vp.addEventListener('pointerdown', function (e) {
+    if (e.target.closest('#sheet') || e.target.closest('#controls')) return;
+    if (firstTap) { firstTap = false; audio.init(); audio.resume(); keepAwake(); }
+    showControls();
+    clearTimeout(pressT); pressT = setTimeout(openSheet, 1000);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { vp.addEventListener(ev, function () { clearTimeout(pressT); }); });
+  vp.addEventListener('pointermove', function () { if (!pressT) return; });
+  vp.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  /* ---------------- settings sheet ---------------- */
+  var sheet = $('sheet');
+  function openSheet() {
+    clearTimeout(pressT);
+    $('fKey').value = cfg.key || ''; $('fVid').value = cfg.vid || ''; $('fChan').value = cfg.chan || '';
+    $('fDemoQuiet').checked = !!cfg.demoQuiet; $('fCover').checked = !!cover;
+    sheet.hidden = false; updateStatus();
+  }
+  function closeSheet() { sheet.hidden = true; }
+  sheet.addEventListener('pointerdown', function (e) { if (e.target === sheet) closeSheet(); });
+  $('btnClose').addEventListener('click', closeSheet);
+  $('btnShowKey').addEventListener('click', function () { var k = $('fKey'); k.type = k.type === 'password' ? 'text' : 'password'; });
+  function readForm() {
+    cfg.key = $('fKey').value.trim(); cfg.vid = parseVideoId($('fVid').value); cfg.chan = $('fChan').value.trim();
+    cfg.demoQuiet = $('fDemoQuiet').checked; cover = $('fCover').checked; store.set('cover', cover); fit();
+  }
+  $('btnSave').addEventListener('click', function () {
+    readForm();
+    if (!cfg.key || (!cfg.vid && !cfg.chan)) { report('API key aur video ID (ya channel ID) dono chahiye'); updateStatus(); return; }
+    cfg.mode = 'live'; saveCfg(); lastRealName = Date.now(); chat.start(); updateStatus();
+  });
+  $('btnDemo').addEventListener('click', function () { readForm(); cfg.mode = 'demo'; saveCfg(); chat.stop(); updateStatus(); kick(); });
+  $('btnTest').addEventListener('click', function () {
+    var v = $('fTest').value; var n = offer(v, '', 'test');
+    if (!n) report('test naam filter ho gaya: "' + v + '"'); else $('fTest').value = '';
+    updateStatus();
+  });
+  $('btnReset').addEventListener('click', function () {
+    hist = []; store.set('history', hist); renderHistory(false);
+    counter = { day: todayKey(), n: 0 }; store.set('counter', counter); $('countNum').textContent = 0; updateStatus();
+  });
+  function updateStatus() {
+    var lines = [
+      'Mode: ' + (cfg.mode === 'live' ? 'LIVE chat' : 'DEMO'),
+      'Chat: ' + (cfg.mode !== 'live' ? '-' : chat.healthy ? 'connected' : 'connecting / error'),
+      'Chat ID mila: ' + (chat.chatId ? 'haan' : 'nahi'),
+      'Last poll: ' + (chat.lastPoll ? chat.lastPoll.toLocaleTimeString() : '-') + (chat.nextMs ? '  (agla ~' + Math.round(chat.nextMs / 1000) + 's)' : ''),
+      'Aaj ka quota (est.): ' + Math.max(0, BUDGET - unitsLeft()) + ' / ' + BUDGET + ' units',
+      'Queue: ' + queue.length + '   Likh rahi: ' + (state.current || '-'),
+      'Naam mile: ' + stats.accepted + '   Filter hue: ' + stats.rejected,
+      'Wake lock: ' + (wake ? 'on' : 'off'),
+      'Last error: ' + (lastError || '-')
+    ];
+    if (stats.lastRejected.length) lines.push('Filter list (latest):\n  ' + stats.lastRejected.join('\n  '));
+    $('status').textContent = lines.join('\n');
+  }
+  setInterval(function () { if (!sheet.hidden) updateStatus(); }, 1000);
+
+  /* ---------------- debug / test hooks ---------------- */
+  window.SD = { offer: offer, extractName: extractName, queue: queue, stats: stats, chat: chat, cfg: cfg, state: state, prophecyFor: prophecyFor,
+    get error() { return lastError; }, homography: HM, toStage: toStage };
+
+  /* ---------------- go ---------------- */
+  var ready = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+  Promise.all([ready, ensureFont('Meera'), ensureFont('मीरा')]).then(function () {
+    if (cfg.mode === 'live') chat.start();
+    loop();
+  });
+})();

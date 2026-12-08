@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="hi-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#2a070c">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Shaapit Diary — Dr. Swapnil Agrawal</title>
+<link rel="icon" href="assets/seal.webp" type="image/webp">
+<link rel="preload" href="assets/plate.webp" as="image">
+<link rel="preload" href="assets/hand.webp" as="image">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main id="viewport" aria-label="Shaapit Diary live scene">
+  <div id="stage">
+    <div id="world">
+      <img class="plate" src="assets/plate.webp" alt="A cursed diary open on a white marble desk against a crimson wall, with a candle, ink bottle and a red rose" width="1920" height="1080">
+
+      <div class="glow glow-wall" aria-hidden="true"></div>
+      <div class="glow glow-candle" aria-hidden="true"></div>
+      <img class="flame" src="assets/flame.webp" alt="" aria-hidden="true">
+      <div class="ink-shimmer" aria-hidden="true"></div>
+
+      <!-- pinned card on the wall (text is live, the card is in the plate) -->
+      <div class="plane" id="cardPlane"><div class="card-text">Shaapit Diary</div></div>
+
+      <!-- queue note -->
+      <div class="note" id="queueNote">
+        <img src="assets/note.webp" alt="" aria-hidden="true">
+        <div class="note-body">
+          <div class="note-head">Agla naam</div>
+          <ol id="queueList"></ol>
+          <div class="note-count">Aaj likhe gaye naam<b id="countNum">0</b></div>
+        </div>
+      </div>
+
+      <!-- CTA sticky note -->
+      <div class="sticky" id="cta">
+        <img src="assets/sticky.webp" alt="" aria-hidden="true">
+        <div class="sticky-body">
+          <div class="cta-1">Chat mein apna naam likho</div>
+          <div class="cta-2">...diary khud likhegi tumhari kismat</div>
+          <div class="cta-credit">Dr. Swapnil Agrawal</div>
+        </div>
+      </div>
+
+      <!-- left page: older names -->
+      <div class="plane" id="leftPlane"><ol id="history"></ol></div>
+
+      <!-- right page: the writing -->
+      <div class="plane" id="rightPlane">
+        <canvas id="ink" width="900" height="420"></canvas>
+        <div id="bead" aria-hidden="true"></div>
+        <p id="prophecy" aria-live="polite"></p>
+        <img id="seal" src="assets/seal.webp" alt="" aria-hidden="true">
+      </div>
+
+      <img id="hand" src="assets/hand.webp" alt="" aria-hidden="true" width="1227" height="747">
+    </div>
+  </div>
+
+  <div id="controls" aria-label="Controls">
+    <button id="btnFs" type="button" title="Fullscreen">Fullscreen</button>
+    <button id="btnSound" type="button" title="Sound">Sound: off</button>
+    <button id="btnGear" type="button" title="Settings" aria-label="Settings">&#9881;&#xFE0E;</button>
+  </div>
+
+  <section id="sheet" hidden aria-label="Settings">
+    <div class="sheet-inner">
+      <h2>Diary ki settings</h2>
+      <label>YouTube API key
+        <span class="row"><input id="fKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza..."><button type="button" id="btnShowKey">dikhao</button></span>
+      </label>
+      <label>Live video ID ya link
+        <input id="fVid" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. AbCdEf12345 ya youtube.com/live/...">
+      </label>
+      <label>Channel ID (optional, stream restart ho toh naya live video khud dhoondhe)
+        <input id="fChan" type="text" autocomplete="off" spellcheck="false" placeholder="UC...">
+      </label>
+      <label class="inline"><input id="fDemoQuiet" type="checkbox" checked> Chat chup ho (60s) toh demo naam likhte raho</label>
+      <label class="inline"><input id="fCover" type="checkbox"> Screen bharo (edges thode kat sakte hain)</label>
+      <div class="row btns">
+        <button type="button" id="btnSave" class="primary">Save &amp; Live shuru</button>
+        <button type="button" id="btnDemo">Sirf demo</button>
+        <button type="button" id="btnClose">Band karo</button>
+      </div>
+      <label>Test: koi naam likhwao
+        <span class="row"><input id="fTest" type="text" maxlength="24" placeholder="Meera"><button type="button" id="btnTest">likho</button></span>
+      </label>
+      <div class="row btns"><button type="button" id="btnReset">Counter + history saaf karo</button></div>
+      <pre id="status">...</pre>
+      <p class="tiny">Long-press (1 sec) kahin bhi = yeh sheet. Credit: Dr. Swapnil Agrawal</p>
+    </div>
+  </section>
+</main>
+<script src="js/blocklist.js"></script>
+<script src="js/prophecies.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
