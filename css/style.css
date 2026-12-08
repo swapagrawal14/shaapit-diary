@@ -122,4 +122,37 @@ body{background:radial-gradient(ellipse at 50% 40%,#5a0f1a 0%,#2a070c 70%)}
 #status{white-space:pre-wrap;background:#fffaf0;border:1px dashed #b79a77;border-radius:8px;padding:10px;margin-top:12px;font:12px/1.4 ui-monospace,monospace;color:#3b2a20}
 .tiny{font-size:12px;margin-top:10px;color:#6b4a3e}
 
+/* ---------- portrait layout: scene cropped to the diary, big readable text above and below ---------- */
+.p-ui{display:none;position:fixed;left:0;right:0;z-index:2;pointer-events:none;text-align:center;overflow:hidden}
+body.portrait .p-ui{display:flex;flex-direction:column}
+#pTop{top:0;justify-content:center;align-items:center;padding:3vh 5vw 2vh;
+  background:radial-gradient(ellipse at 50% 120%,#d8324e 0%,#c21e3a 35%,#7e0f22 100%);box-shadow:0 8px 18px rgba(40,0,8,.45)}
+.p-title{font-family:var(--title);font-weight:600;font-size:7.2vw;letter-spacing:.14em;text-transform:uppercase;color:#f7e9d3;
+  text-shadow:0 2px 0 #5a0a16,0 0 18px rgba(255,190,150,.35)}
+.p-cta{font-family:var(--hand);font-size:7vw;line-height:1.1;color:#fff4e0;margin-top:1.4vh;text-shadow:0 2px 6px rgba(50,0,10,.6)}
+.p-sub{font-family:var(--hand);font-size:4.2vw;color:#f3cfc4;margin-top:.6vh}
+#pBottom{bottom:0;justify-content:flex-start;align-items:center;padding:2.2vh 5vw 2vh;color:#2b1d18;
+  background:radial-gradient(ellipse at 50% 0%,#f4e8cf 0%,#e9dcc0 55%,#d8c39c 100%);box-shadow:0 -8px 18px rgba(40,0,8,.35)}
+.p-label{font-family:var(--title);font-weight:600;font-size:3.4vw;letter-spacing:.16em;text-transform:uppercase;color:#7a1420}
+.p-name{font-family:var(--script);font-size:18vw;line-height:1.25;color:var(--ink);white-space:nowrap;max-width:100%;
+  overflow:hidden;text-overflow:ellipsis;padding:0 2vw;min-height:1.25em;
+  -webkit-mask-image:linear-gradient(90deg,#000 0%,#000 45%,transparent 55%,transparent 100%);
+  mask-image:linear-gradient(90deg,#000 0%,#000 45%,transparent 55%,transparent 100%);
+  -webkit-mask-size:300% 100%;mask-size:300% 100%;-webkit-mask-position:0 0;mask-position:0 0}
+.p-name.deva{font-size:14vw;line-height:1.6}
+.p-name.writing{animation:pwrite var(--wdur,3s) linear forwards}
+@keyframes pwrite{from{-webkit-mask-position:100% 0;mask-position:100% 0}to{-webkit-mask-position:0 0;mask-position:0 0}}
+.p-prophecy{font-family:var(--hand);font-size:6.2vw;line-height:1.3;color:#3b1a12;min-height:2.6em;margin-top:.4vh;
+  opacity:0;transition:opacity 1.2s ease}
+.p-prophecy.on{opacity:1}
+.p-name.fade,.p-prophecy.fade{opacity:0!important;transition:opacity .8s ease}
+.p-row{display:flex;gap:4vw;width:100%;margin-top:auto;align-items:stretch;border-top:2px dashed rgba(138,59,34,.4);padding-top:1.6vh}
+.p-queue{flex:1;text-align:left;font-family:var(--script);font-size:6.4vw;line-height:1.15;color:#1d120e;overflow:hidden}
+.p-qhead{display:block;font-family:var(--title);font-weight:600;font-size:3vw;letter-spacing:.12em;text-transform:uppercase;color:#7a1420;margin-bottom:.4vh}
+#pQueue{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pQueue .empty{font-family:var(--hand);font-size:4vw;color:#6b4a3e;white-space:normal}
+.p-count{font-family:var(--hand);font-size:3.6vw;color:#5a2a1e;text-align:right;line-height:1.1}
+.p-count b{display:block;font-family:var(--title);font-size:9vw;color:#7a1420}
+.p-credit{font-family:var(--title);font-weight:600;font-size:3vw;letter-spacing:.06em;color:#5a2a1e;margin-top:1vh}
+
 @media (prefers-reduced-motion:reduce){#world,.note,.sticky,.ink-shimmer{animation:none}}

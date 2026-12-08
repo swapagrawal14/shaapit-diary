@@ -53,15 +53,39 @@
   $('cardPlane').style.transform = toCss(HM.card);
 
   /* ---------------- stage fit ---------------- */
+  // Landscape: whole 1920x1080 scene. Portrait (vertical live): scene cropped to the diary,
+  // with big readable name / prophecy / queue panels above and below (#pTop, #pBottom).
   var cover = store.get('cover', false);
+  var CROP = { x: 660, y: 290, w: 1020, h: 680 };
+  var portrait = false;
   function fit() {
-    var vw = window.innerWidth, vh = window.innerHeight;
-    var s = cover ? Math.max(vw / 1920, vh / 1080) : Math.min(vw / 1920, vh / 1080);
-    var st = $('stage');
-    st.style.transform = 'translate(' + ((vw - 1920 * s) / 2) + 'px,' + ((vh - 1080 * s) / 2) + 'px) scale(' + s + ')';
+    var vw = window.innerWidth, vh = window.innerHeight, st = $('stage');
+    portrait = vh > vw * 1.05;
+    document.body.classList.toggle('portrait', portrait);
+    if (portrait) {
+      var s = vw / CROP.w, sceneH = CROP.h * s, rest = Math.max(0, vh - sceneH);
+      var topH = Math.round(rest * 0.36), botH = Math.max(0, vh - topH - Math.round(sceneH));
+      $('pTop').style.height = topH + 'px'; $('pBottom').style.height = botH + 'px';
+      st.style.transform = 'translate(' + (-CROP.x * s) + 'px,' + (topH - CROP.y * s) + 'px) scale(' + s + ')';
+      return;
+    }
+    var k = cover ? Math.max(vw / 1920, vh / 1080) : Math.min(vw / 1920, vh / 1080);
+    st.style.transform = 'translate(' + ((vw - 1920 * k) / 2) + 'px,' + ((vh - 1080 * k) / 2) + 'px) scale(' + k + ')';
   }
   window.addEventListener('resize', fit); window.addEventListener('orientationchange', function () { setTimeout(fit, 250); });
   fit();
+
+  /* portrait mirror: big text for small screens */
+  var pName = $('pName'), pProph = $('pProphecy');
+  var pv = {
+    write: function (name, dur) {
+      pName.classList.remove('writing', 'fade'); pName.classList.toggle('deva', /[\u0900-\u097F]/.test(name));
+      pName.textContent = name; pName.style.setProperty('--wdur', dur + 'ms'); void pName.offsetWidth; pName.classList.add('writing');
+    },
+    prophecy: function (t) { pProph.classList.remove('fade'); pProph.textContent = t; void pProph.offsetWidth; pProph.classList.add('on'); },
+    fade: function () { pName.classList.add('fade'); pProph.classList.add('fade'); },
+    clear: function () { pName.classList.remove('writing', 'fade'); pName.innerHTML = '&nbsp;'; pProph.classList.remove('on', 'fade'); pProph.textContent = ''; }
+  };
 
   /* ---------------- helpers ---------------- */
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
@@ -183,6 +207,7 @@
     var R = renderName(name);
     if (R.xs < 0) return;
     var pts = penPath(R), dur = Math.min(4000, Math.max(2500, 1900 + name.length * 190));
+    setTimeout(function () { pv.write(name, dur); }, 650);
     // approach the first stroke
     var p0 = pts[0], s0 = toStage(p0.x, p0.y);
     idleOn = false;
@@ -221,6 +246,7 @@
 
   async function prophesy(name) {
     prophecyEl.textContent = prophecyFor(name);
+    pv.prophecy(prophecyEl.textContent);
     prophecyEl.classList.remove('on', 'fadeout'); void prophecyEl.offsetWidth; prophecyEl.classList.add('on');
     await sleep(1700);
     sealEl.classList.remove('stamp', 'fadeout'); void sealEl.offsetWidth; sealEl.classList.add('stamp');
@@ -233,9 +259,11 @@
   async function clearPage(name) {
     audio.swish();
     [cv, prophecyEl, sealEl, beadEl].forEach(function (el) { el.classList.add('fadeout'); });
+    pv.fade();
     pushHistory(name);
     await sleep(900);
     ctx.clearRect(0, 0, CW, CH);
+    pv.clear();
     prophecyEl.classList.remove('on'); prophecyEl.textContent = '';
     sealEl.classList.remove('stamp'); beadEl.classList.remove('on');
     [cv, prophecyEl, sealEl, beadEl].forEach(function (el) { el.classList.remove('fadeout'); });
@@ -257,14 +285,15 @@
   renderHistory(false);
 
   /* ---------------- counter ---------------- */
+  function setCount(n) { $('countNum').textContent = n; $('pCount').textContent = n; }
   function todayKey() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
   var counter = store.get('counter', { day: todayKey(), n: 0 });
   function bumpCount() {
     if (counter.day !== todayKey()) counter = { day: todayKey(), n: 0 };
-    counter.n++; store.set('counter', counter); $('countNum').textContent = counter.n;
+    counter.n++; store.set('counter', counter); setCount(counter.n);
   }
   if (counter.day !== todayKey()) counter = { day: todayKey(), n: 0 };
-  $('countNum').textContent = counter.n;
+  setCount(counter.n);
 
   /* ---------------- names: filter + queue ---------------- */
   var LISTS = window.SD_LISTS || { EXACT: [], CONTAINS: [], NOT_NAMES: [] };
@@ -327,6 +356,9 @@
   function renderQueue() {
     var ol = $('queueList'); ol.innerHTML = '';
     var real = queue.slice(0, 4);
+    var pq = $('pQueue');
+    if (!real.length) pq.innerHTML = '<span class="empty">Diary intezaar kar rahi hai...</span>';
+    else pq.textContent = real.map(function (q) { return q.name; }).join(' · ') + (queue.length > 4 ? '  +' + (queue.length - 4) : '');
     if (!real.length) { var e = document.createElement('li'); e.className = 'empty'; e.textContent = 'Diary intezaar kar rahi hai... chat mein naam likho'; ol.appendChild(e); return; }
     real.forEach(function (q) { var li = document.createElement('li'); li.textContent = q.name; if (isDeva(q.name)) li.className = 'deva'; ol.appendChild(li); });
     if (queue.length > 4) { var m = document.createElement('li'); m.className = 'more'; m.textContent = '+' + (queue.length - 4) + ' aur intezaar mein'; ol.appendChild(m); }
@@ -545,7 +577,7 @@
   $('btnFs').addEventListener('click', function () {
     var el = document.documentElement;
     if (el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(function () {
-      try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(function () { }); } catch (e) { }
+      try { screen.orientation && screen.orientation.lock && screen.orientation.lock(portrait ? 'portrait' : 'landscape').catch(function () { }); } catch (e) { }
     }).catch(function (e) { report('fullscreen: ' + e.message); });
   });
   function soundLabel() { $('btnSound').textContent = 'Sound: ' + (audio.enabled ? 'on' : 'off'); }
@@ -594,7 +626,7 @@
   });
   $('btnReset').addEventListener('click', function () {
     hist = []; store.set('history', hist); renderHistory(false);
-    counter = { day: todayKey(), n: 0 }; store.set('counter', counter); $('countNum').textContent = 0; updateStatus();
+    counter = { day: todayKey(), n: 0 }; store.set('counter', counter); setCount(0); updateStatus();
   });
   function updateStatus() {
     var lines = [
