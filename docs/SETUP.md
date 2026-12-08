@@ -54,7 +54,7 @@ Page ek 16:9 scene hai: chat mein koi naam likhta hai → haath + quill usko cal
 ---
 
 ## 5. Phone se stream karna
-1. Phone **landscape** mein, charger laga ke, **Do Not Disturb** on.
+1. Phone **landscape** (normal live) ya **portrait** (vertical live) — dono chalenge. Portrait mein diary apne aap bada naam + prophecy upar-neeche dikhati hai. Charger laga ke, **Do Not Disturb** on.
 2. Settings → Apps → Chrome aur streaming app → **Battery: Unrestricted** (warna Android band kar dega).
 3. Page kholo → ek baar screen pe tap karo (sound on hota hai, screen jagti rehti hai) → **Fullscreen** button dabao (button khud chhup jaata hai). Sound chahiye toh **Sound: on**.
 4. Free streaming app (jaise **Prism Live Studio** ya **Streamlabs**) mein **screen share / screencast** mode chuno, YouTube connect karo (ya YouTube Studio ka stream key paste karo), resolution 1080p, phir Go Live.
