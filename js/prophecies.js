@@ -74,3 +74,41 @@ window.SD_PROPHECIES = [
   "Diary ne tumhare liye ek panna mod ke rakha hai. Kal pata chalega kyun.",
   "Aaj raat ek tara sirf tumhare liye tootega. Wish soch ke rakhna."
 ];
+
+/* LEGENDARY: golden ink, rare (about 1 in 25, more during Shraap ki Ghadi, always for Super Chat). Keep lines short. */
+window.SD_LEGENDARY = [
+  "Sone ki syahi ne aaj {name} chuna. Agle 7 din kismat tumhari naukar hai.",
+  "{name}, aaj raat tumhari ek wish poori hogi. Sochke maangna.",
+  "Golden panna! Jo message bhejne se darr rahe ho... bhej do. Jawab achha aayega.",
+  "Aatmaayein bhi aaj {name} ko salaam kar rahi hain. Lucky number: 7.",
+  "{name}, kismat pe sone ki mohar lagi. Kal koi achhi khabar aayegi.",
+  "Shaapit diary ka ek hi aashirwaad hai... aur woh {name} ke naam hai.",
+  "Sone ki syahi bolti hai: agla exam, interview ya date... sab set hai.",
+  "Candle ne khud {name} ka naam roshan kiya. Is hafte surprise milega.",
+  "{name} woh naam hai jiske liye diary ne apna shraap tod diya.",
+  "Legendary panna! Aaj ki pehli bite mein bonus khushi milegi."
+];
+
+/* JODI: "!jodi Rahul Priya" or "Rahul + Priya". {a} {b} names, {p} percent. Light, friendly, never mean. */
+window.SD_JODI = [
+  "{p}% match. Diary ne dono ke panne chupke se jod diye.",
+  "{p}%! Is jodi pe toh bhoot bhi shaadi ka card chhapwa rahe hain.",
+  "{p}% match. Ek chai pe sab clear ho jaayega.",
+  "{p}%. Baaki ka percentage dono ki memes pe depend karta hai.",
+  "{p}% match. {a}, {b} ko agla reel forward karna mat bhoolna.",
+  "{p}%. Aatmaayein bol rahi hain 'cute hai, cute hai'.",
+  "Kismat meter: {p}%. Diary is dosti ki gawah hai.",
+  "{p}% match. Saath mein ice cream khao, number badh jaayega.",
+  "{p}%. Diary ka shraap bhi {a} aur {b} ko alag nahi kar sakta.",
+  "{p}%. Kal pehle 'good morning' kaun bolega? Diary dekh rahi hai."
+];
+
+/* RAAZ: shown when the day's counter hits a milestone (10, 25, 50, 100...). {n} = count. */
+window.SD_RAAZ = [
+  "{n} naam! Raaz: diary raat ko khud ek panna palatti hai.",
+  "{n} naam! Raaz: aaj naam likhwane walon ka kal 1% zyada lucky.",
+  "{n} kismatein! Raaz: candle tab tak jalegi jab tak chat mein naam hai.",
+  "{n}! Raaz: diary ka sabse pehla naam kabhi nahi mitta.",
+  "{n} naam! Raaz: Shraap ki Ghadi mein golden syahi 6 guna girti hai.",
+  "{n} kismatein! Raaz: diary unhe yaad rakhti hai jo dosto ko bulate hain."
+];

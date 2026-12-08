@@ -27,7 +27,7 @@ Page ek 16:9 scene hai: chat mein koi naam likhta hai → haath + quill usko cal
    - **Save**.
 6. Key kisi ko mat bhejna, screen pe mat dikhana.
 
-**Quota (free):** roz 10,000 units. Chat padhne ki ek call = 5 units. Page khud speed set karta hai taaki 24 ghante quota chale — matlab chat lagbhag **har ~45 second** pe check hota hai. Isliye naam screen pe aane mein ~1 minute lag sakta hai; yeh normal hai. Quota Pacific midnight pe reset hota hai (IST mein dopahar ~1:30 sardiyon mein, ~12:30 garmiyon mein). Quota khatam ho toh page apne aap demo naam chalata hai.
+**Quota (free):** roz 10,000 units. v2 mein page YouTube ka *streamList* use karta hai: jab live pe viewers hon ya chat chal rahi ho, naam **1-2 second** mein aata hai (FAST mode, roz ~3-4 ghante tak). Koi viewer na ho toh page har ~4 min check karta hai taaki quota poore din chale. Settings sheet mein *Speed* aur *Viewers* dikhte hain. Quota Pacific midnight pe reset hota hai (IST mein dopahar ~1:30 sardiyon mein, ~12:30 garmiyon mein). Quota khatam ho toh page apne aap demo naam chalata hai.
 
 ---
 
@@ -65,8 +65,17 @@ Page ek 16:9 scene hai: chat mein koi naam likhta hai → haath + quill usko cal
 
 ---
 
-## 6. Apne hisaab se badalna
+## 6. Viewers ke liye features (v2)
+- **Jodi:** chat mein `!jodi Rahul Priya` ya `Rahul + Priya` likho → dono naam + match %.
+- **Super Chat / Super Sticker:** line mein sabse aage + golden page.
+- **Legendary:** ~25 mein 1 naam golden syahi mein (har 30 real naam mein kam se kam ek baar).
+- **Shraap ki Ghadi:** har ghante ke pehle 5 minute (phone ka time), golden chance 6 guna. Description mein likh do: "Har ghante ke shuru mein Shraap ki Ghadi!"
+- **Diary ka Raaz:** aaj ke naam 10, 25, 50, 100... pe secret panna khulta hai.
+- Test box mein bhi `!jodi Aman Pooja` likh ke check kar sakti ho.
+
+## 7. Apne hisaab se badalna
 - **Gaali/blocked words:** `js/blocklist.js` (EXACT, CONTAINS, NOT_NAMES lists) — words add/remove karo.
+- **Demo naam:** `js/names.js` (300+, shuffle hote hain, repeat nahi).
 - **Prophecies:** `js/prophecies.js` — nayi lines jodo (death/bimaari/body ke baare mein kuch nahi). `{name}` likhoge toh wahan viewer ka naam aayega. Ek naam ko hamesha wahi line milti hai.
 - **Counter / left page saaf:** settings sheet → *Counter + history saaf karo*.
 

@@ -78,11 +78,11 @@
   /* portrait mirror: big text for small screens */
   var pName = $('pName'), pProph = $('pProphecy');
   var pv = {
-    write: function (name, dur) {
-      pName.classList.remove('writing', 'fade'); pName.classList.toggle('deva', /[\u0900-\u097F]/.test(name));
+    write: function (name, dur, gold) {
+      pName.classList.remove('writing', 'fade'); pName.classList.toggle('deva', /[\u0900-\u097F]/.test(name)); pName.classList.toggle('gold', !!gold);
       pName.textContent = name; pName.style.setProperty('--wdur', dur + 'ms'); void pName.offsetWidth; pName.classList.add('writing');
     },
-    prophecy: function (t) { pProph.classList.remove('fade'); pProph.textContent = t; void pProph.offsetWidth; pProph.classList.add('on'); },
+    prophecy: function (t, gold) { pProph.classList.remove('fade'); pProph.classList.toggle('gold', !!gold); pProph.textContent = t; void pProph.offsetWidth; pProph.classList.add('on'); },
     fade: function () { pName.classList.add('fade'); pProph.classList.add('fade'); },
     clear: function () { pName.classList.remove('writing', 'fade'); pName.innerHTML = '&nbsp;'; pProph.classList.remove('on', 'fade'); pProph.textContent = ''; }
   };
@@ -137,7 +137,7 @@
   var off = document.createElement('canvas'); off.width = CW; off.height = CH;
   var octx = off.getContext('2d', { willReadFrequently: true });
   function fontFor(name, size) { return isDeva(name) ? '400 ' + Math.round(size * 0.82) + "px 'SD Deva'" : size + "px 'SD Script'"; }
-  function renderName(name) {
+  function renderName(name, gold) {
     var size = 290, x0 = 45, maxW = 800, baseY = 285;
     octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, CW, CH);
     octx.font = fontFor(name, size);
@@ -146,9 +146,10 @@
     var x = x0 + Math.max(0, (maxW - w) * 0.35);
     octx.textBaseline = 'alphabetic';
     // ink bleed
-    octx.shadowColor = 'rgba(30,8,6,.45)'; octx.shadowBlur = 2.5;
+    octx.shadowColor = gold ? 'rgba(255,190,60,.85)' : 'rgba(30,8,6,.45)'; octx.shadowBlur = gold ? 14 : 2.5;
     var g = octx.createLinearGradient(0, baseY - size * .8, 0, baseY + size * .3);
-    g.addColorStop(0, '#2a1512'); g.addColorStop(.55, '#0e0907'); g.addColorStop(1, '#1d0d0a');
+    if (gold) { g.addColorStop(0, '#fff1b8'); g.addColorStop(.45, '#e0a52a'); g.addColorStop(.75, '#a8660f'); g.addColorStop(1, '#f7cf63'); }
+    else { g.addColorStop(0, '#2a1512'); g.addColorStop(.55, '#0e0907'); g.addColorStop(1, '#1d0d0a'); }
     octx.fillStyle = g; octx.fillText(name, x, baseY);
     octx.shadowBlur = 0;
     // glossy highlight on top half of strokes
@@ -196,18 +197,25 @@
   }
 
   var prophecyEl = $('prophecy'), sealEl = $('seal'), beadEl = $('bead');
+  function pick(L, key) { return L[hash(key) % L.length]; }
   function prophecyFor(name) {
     var L = window.SD_PROPHECIES || ['Diary ne tumhara naam yaad rakh liya.'];
-    var line = L[hash(name.toLowerCase()) % L.length];
-    return line.replace(/\{name\}/g, name);
+    return pick(L, name.toLowerCase()).replace(/\{name\}/g, name);
+  }
+  function lineFor(item) {
+    if (item.kind === 'jodi') return pick(window.SD_JODI || ['{a} aur {b}: {p}%'], item.a.toLowerCase() + '|' + item.b.toLowerCase())
+      .replace(/\{a\}/g, item.a).replace(/\{b\}/g, item.b).replace(/\{p\}/g, item.pct);
+    if (item.kind === 'raaz') return pick(window.SD_RAAZ || ['{n} naam! Diary ka raaz khul gaya.'], String(item.n)).replace(/\{n\}/g, item.n);
+    if (item.gold) return pick(window.SD_LEGENDARY || ['{name}, sone ki syahi tumhare naam.'], item.name.toLowerCase() + todayKey()).replace(/\{name\}/g, item.name);
+    return prophecyFor(item.name);
   }
 
-  async function writeName(name) {
+  async function writeName(name, gold) {
     await ensureFont(name);
-    var R = renderName(name);
+    var R = renderName(name, gold);
     if (R.xs < 0) return;
-    var pts = penPath(R), dur = Math.min(4000, Math.max(2500, 1900 + name.length * 190));
-    setTimeout(function () { pv.write(name, dur); }, 650);
+    var pts = penPath(R), dur = Math.min(3400, Math.max(2100, 1600 + name.length * 150));
+    setTimeout(function () { pv.write(name, dur, gold); }, 650);
     // approach the first stroke
     var p0 = pts[0], s0 = toStage(p0.x, p0.y);
     idleOn = false;
@@ -244,14 +252,15 @@
     return document.fonts.load(f, name).then(function () { fontReady[key] = 1; }).catch(function () { });
   }
 
-  async function prophesy(name) {
-    prophecyEl.textContent = prophecyFor(name);
-    pv.prophecy(prophecyEl.textContent);
+  async function prophesy(item) {
+    prophecyEl.textContent = lineFor(item);
+    prophecyEl.classList.toggle('gold', !!item.gold); sealEl.classList.toggle('gold', !!item.gold);
+    pv.prophecy(prophecyEl.textContent, item.gold);
     prophecyEl.classList.remove('on', 'fadeout'); void prophecyEl.offsetWidth; prophecyEl.classList.add('on');
     await sleep(1700);
     sealEl.classList.remove('stamp', 'fadeout'); void sealEl.offsetWidth; sealEl.classList.add('stamp');
     await sleep(340);
-    audio.thump();
+    audio.thump(); if (item.gold) audio.chime();
     var w = $('world'); w.classList.remove('thump'); void w.offsetWidth; w.classList.add('thump');
     await sleep(420);
   }
@@ -290,7 +299,7 @@
   var counter = store.get('counter', { day: todayKey(), n: 0 });
   function bumpCount() {
     if (counter.day !== todayKey()) counter = { day: todayKey(), n: 0 };
-    counter.n++; store.set('counter', counter); setCount(counter.n);
+    counter.n++; store.set('counter', counter); setCount(counter.n); renderGoal();
   }
   if (counter.day !== todayKey()) counter = { day: todayKey(), n: 0 };
   setCount(counter.n);
@@ -338,32 +347,103 @@
     return name;
   }
   var queue = [], recent = {}, authors = {}, QMAX = 60, DEDUPE_MS = 20 * 60 * 1000, AUTHOR_MS = 3 * 60 * 1000;
-  var stats = { seen: 0, accepted: 0, rejected: 0, lastRejected: [] };
-  function offer(text, author, source) {
-    stats.seen++;
-    var name = extractName(text), now = Date.now();
-    var why = null;
-    if (!name) why = 'filtered';
-    else if (recent[name.toLowerCase()] && now - recent[name.toLowerCase()] < DEDUPE_MS) why = 'duplicate';
-    else if (author && authors[author] && now - authors[author] < AUTHOR_MS) why = 'author-cooldown';
-    else if (queue.length >= QMAX) why = 'queue-full';
-    if (why) { stats.rejected++; stats.lastRejected.unshift(why + ': ' + String(text).slice(0, 40)); stats.lastRejected.length = Math.min(stats.lastRejected.length, 6); log('reject', why, text); return null; }
-    recent[name.toLowerCase()] = now; if (author) authors[author] = now;
-    queue.push({ name: name, src: source || 'chat' }); stats.accepted++;
-    log('accept', name, source); renderQueue(); kick();
-    return name;
+  var stats = { seen: 0, accepted: 0, rejected: 0, jodi: 0, superchat: 0, lastRejected: [] };
+  // "!jodi Rahul Priya", "jodi Rahul Priya", "Rahul + Priya", "Rahul & Priya", "Rahul ❤ Priya"
+  var JODI_RE = /^\s*!?\s*(?:jodi|jodee|जोड़ी|जोडी)\s*[:\-]?\s+(\S+)\s+(?:(?:aur|and|&|\+|और)\s+)?(\S+)\s*$/i;
+  var PAIR_RE = /^\s*(\S+)\s*(?:\+|&|❤️?|♥️?|💕|💖|x)\s*(\S+)\s*$/i;
+  function parseJodi(text) {
+    var t = String(text || '').normalize('NFC'), m = t.match(JODI_RE) || t.match(PAIR_RE);
+    if (!m) return null;
+    var a = extractName(m[1]), b = extractName(m[2]);
+    if (!a || !b || a.indexOf(' ') >= 0 || b.indexOf(' ') >= 0 || a.toLowerCase() === b.toLowerCase()) return null;
+    if (isDeva(a) !== isDeva(b)) return null;              // one font per page
+    var key = [a.toLowerCase(), b.toLowerCase()].sort().join('|');
+    return { a: a, b: b, key: key, pct: 41 + (hash(key) % 59), name: a + (isDeva(a) ? ' और ' : ' & ') + b };
   }
+  function reject(why, text) { stats.rejected++; stats.lastRejected.unshift(why + ': ' + String(text).slice(0, 40)); stats.lastRejected.length = Math.min(stats.lastRejected.length, 6); log('reject', why, text); return null; }
+  // meta: { who: display name, img: avatar url, superchat: '₹100' }
+  function offer(text, author, source, meta) {
+    stats.seen++; meta = meta || {};
+    var now = Date.now(), item = null, j = parseJodi(text);
+    if (j) item = { name: j.name, a: j.a, b: j.b, pct: j.pct, kind: 'jodi', dkey: 'jodi:' + j.key };
+    else {
+      var name = extractName(text);
+      if (!name && meta.superchat && meta.who) name = extractName(meta.who.replace(/^@/, '').split(/[\s_\-.]/)[0]);
+      if (!name) return reject('filtered', text);
+      item = { name: name, kind: 'name', dkey: name.toLowerCase() };
+    }
+    var vip = !!meta.superchat;
+    if (!vip) {
+      if (recent[item.dkey] && now - recent[item.dkey] < DEDUPE_MS) return reject('duplicate', text);
+      if (author && authors[author] && now - authors[author] < AUTHOR_MS) return reject('author-cooldown', text);
+      if (queue.length >= QMAX) return reject('queue-full', text);
+    }
+    recent[item.dkey] = now; if (author) authors[author] = now;
+    item.src = source || 'chat'; item.who = meta.who || ''; item.img = meta.img || ''; item.superchat = meta.superchat || '';
+    if (vip) { item.gold = true; stats.superchat++; }
+    if (item.kind === 'jodi') stats.jodi++;
+    // Super Chat jumps the line (behind other Super Chats); real names always go ahead of demo names
+    var at = queue.length;
+    if (vip) { at = 0; while (at < queue.length && queue[at].superchat) at++; }
+    else { while (at > 0 && queue[at - 1].src === 'demo') at--; }
+    queue.splice(at, 0, item); stats.accepted++;
+    if (item.src !== 'demo') lastChatName = now;
+    log('accept', item.name, source); renderQueue(); kick();
+    if (item.src === 'chat' || item.src === 'test') toast(item, at + 1 + (busy ? 1 : 0));
+    return item.name;
+  }
+  var lastChatName = 0;
   function renderQueue() {
     var ol = $('queueList'); ol.innerHTML = '';
     var real = queue.slice(0, 4);
     var pq = $('pQueue');
     if (!real.length) pq.innerHTML = '<span class="empty">Diary intezaar kar rahi hai...</span>';
-    else pq.textContent = real.map(function (q) { return q.name; }).join(' · ') + (queue.length > 4 ? '  +' + (queue.length - 4) : '');
+    else pq.textContent = real.map(function (q, i) { return (i + 1) + '. ' + q.name; }).join(' \u00b7 ') + (queue.length > 4 ? '  +' + (queue.length - 4) : '');
     if (!real.length) { var e = document.createElement('li'); e.className = 'empty'; e.textContent = 'Diary intezaar kar rahi hai... chat mein naam likho'; ol.appendChild(e); return; }
-    real.forEach(function (q) { var li = document.createElement('li'); li.textContent = q.name; if (isDeva(q.name)) li.className = 'deva'; ol.appendChild(li); });
+    real.forEach(function (q) {
+      var li = document.createElement('li'); li.textContent = q.name;
+      li.className = (isDeva(q.name) ? 'deva ' : '') + (q.gold ? 'gold' : '');
+      ol.appendChild(li);
+    });
     if (queue.length > 4) { var m = document.createElement('li'); m.className = 'more'; m.textContent = '+' + (queue.length - 4) + ' aur intezaar mein'; ol.appendChild(m); }
   }
   renderQueue();
+
+  /* ---------------- toast: "Rahul, tum line mein #3 ho" ---------------- */
+  var toastQ = [], toastBusy = false;
+  function toast(item, pos) { toastQ.push({ t: (item.kind === 'jodi' ? item.a + ' + ' + item.b : item.name) + (pos <= 1 ? ', agla number tumhara!' : ', tum line mein #' + pos + ' ho'), img: item.img, gold: item.gold }); if (toastQ.length > 3) toastQ.shift(); if (!toastBusy) nextToast(); }
+  async function nextToast() {
+    var x = toastQ.shift(); if (!x) { toastBusy = false; return; } toastBusy = true;
+    var el = $('toast'), pel = $('pToast');
+    el.innerHTML = ''; if (x.img) { var im = new Image(); im.src = x.img; im.alt = ''; im.referrerPolicy = 'no-referrer'; el.appendChild(im); }
+    var sp = document.createElement('span'); sp.textContent = x.t; el.appendChild(sp);
+    el.classList.toggle('gold', !!x.gold); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    pel.textContent = x.t; pel.classList.remove('on'); void pel.offsetWidth; pel.classList.add('on');
+    await sleep(toastQ.length ? 2400 : 3600);
+    el.classList.remove('on'); pel.classList.remove('on'); await sleep(450); nextToast();
+  }
+
+  /* ---------------- banner over the scene (whose kismat, legendary, jodi, super chat, ritual) ---------------- */
+  function banner(item) {
+    var el = $('banner'), lab = $('pLabel');
+    if (!item) { el.classList.remove('on'); lab.textContent = 'Diary likh rahi hai'; lab.classList.remove('gold'); return; }
+    var top = '', sub = '';
+    if (item.kind === 'raaz') { top = 'Diary ka raaz khula'; sub = item.n + ' naam pure!'; }
+    else if (item.kind === 'jodi') { top = 'Jodi ki kismat'; sub = item.pct + '% match?'; }
+    else if (item.superchat) { top = 'Super Chat ' + item.superchat; sub = 'sone ka panna'; }
+    else if (item.gold) { top = '\u2726 Legendary kismat \u2726'; sub = 'sone ki syahi'; }
+    if (item.who && item.kind !== 'raaz') sub = (sub ? sub + ' \u00b7 ' : '') + item.who.replace(/^@?/, '@');
+    if (!top && !sub) { banner(null); return; }
+    el.innerHTML = '';
+    if (item.img) { var im = new Image(); im.src = item.img; im.alt = ''; im.referrerPolicy = 'no-referrer'; el.appendChild(im); }
+    var box = document.createElement('div');
+    if (top) { var a = document.createElement('b'); a.textContent = top; box.appendChild(a); }
+    if (sub) { var s = document.createElement('small'); s.textContent = sub; box.appendChild(s); }
+    el.appendChild(box);
+    el.classList.toggle('gold', !!(item.gold || item.kind === 'raaz'));
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    lab.textContent = top || ('Diary likh rahi hai ' + sub); lab.classList.toggle('gold', !!item.gold);
+  }
 
   /* ---------------- main loop ---------------- */
   var waiter = null, busy = false, lastRealName = Date.now();
@@ -378,23 +458,85 @@
       }
       var item = queue.shift(); renderQueue();
       if (item.src !== 'demo') lastRealName = Date.now();
+      if (item.kind !== 'raaz' && !item.gold) item.gold = rollLegendary(item);
       busy = true; state.current = item.name;
       try {
-        await writeName(item.name);
-        await prophesy(item.name);
-        bumpCount();
-        await sleep(queue.length > 3 ? 2600 : 4600);
-        await clearPage(item.name);
-      } catch (e) { report('scene error: ' + e.message); }
+        banner(item);
+        await writeName(item.name, item.gold);
+        await prophesy(item);
+        if (item.kind !== 'raaz') bumpCount();
+        var realWaiting = queue.some(function (q) { return q.src !== 'demo'; });
+        await sleep(item.gold || item.kind === 'raaz' ? 5600 : realWaiting ? (queue.length > 3 ? 2200 : 3200) : 4600);
+        banner(null);
+        await clearPage(item.kind === 'jodi' ? item.a + ' + ' + item.b : item.kind === 'raaz' ? 'Raaz \u2726 ' + item.n : item.name);
+        if (item.kind !== 'raaz' && counter.n === nextGoal(counter.n - 1)) queue.unshift({ name: 'Diary ka Raaz', kind: 'raaz', n: counter.n, gold: true, src: 'event' });
+        renderGoal();
+      } catch (e) { report('scene error: ' + e.message); banner(null); }
       busy = false; state.current = null;
-      await sleep(queue.length ? 500 : 1800);
+      await sleep(queue.length ? 400 : 1800);
     }
   }
 
+  /* ---------------- legendary roll, milestones, Shraap ki Ghadi ---------------- */
+  var sinceGold = store.get('sinceGold', 0);
+  function rollLegendary(item) {
+    var chance = ritual.active() ? 0.25 : 0.04;
+    if (item.src === 'demo') chance /= 2;
+    var g = Math.random() < chance || (item.src !== 'demo' && sinceGold >= 30);
+    sinceGold = g ? 0 : sinceGold + 1; store.set('sinceGold', sinceGold);
+    return g;
+  }
+  var GOALS = [10, 25, 50, 100, 150, 200, 300, 400, 500, 750, 1000];
+  function nextGoal(n) { for (var i = 0; i < GOALS.length; i++) if (GOALS[i] > n) return GOALS[i]; return (Math.floor(n / 500) + 1) * 500; }
+  function renderGoal() {
+    var n = counter.n, g = nextGoal(n), prev = 0;
+    for (var i = 0; i < GOALS.length; i++) if (GOALS[i] <= n) prev = GOALS[i];
+    $('goalText').textContent = 'Agla raaz: ' + n + ' / ' + g + ' naam';
+    $('goalBar').style.width = Math.max(4, Math.min(100, (n - prev) / Math.max(1, g - prev) * 100)) + '%';
+    $('pGoal').textContent = 'Agla raaz ' + n + '/' + g;
+  }
+  var ritual = {
+    was: false,
+    active: function () { return new Date().getMinutes() < 5; },
+    tick: function () {
+      var now = new Date(), m = now.getMinutes(), on = m < 5, el = $('ritualText'), pel = $('pRitual');
+      if (on) { el.textContent = 'Shraap ki Ghadi chal rahi hai! Golden kismat 6 guna'; }
+      else { var left = 60 - m; el.textContent = 'Shraap ki Ghadi: ' + left + ' min mein'; }
+      pel.textContent = el.textContent;
+      el.classList.toggle('hot', on || m >= 55); pel.classList.toggle('hot', on || m >= 55);
+      document.body.classList.toggle('ritual', on);
+      if (on && !ritual.was) { audio.bell(); flash('Shraap ki Ghadi shuru', 'agle 5 minute golden syahi zyada girti hai'); }
+      ritual.was = on;
+    }
+  };
+  function flash(top, sub) {
+    var el = $('banner'); if (busy && el.classList.contains('on')) return;
+    el.innerHTML = '<div><b></b><small></small></div>'; el.querySelector('b').textContent = top; el.querySelector('small').textContent = sub;
+    el.classList.add('gold'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    setTimeout(function () { if (!busy) el.classList.remove('on'); }, 6000);
+  }
+
   /* ---------------- demo ---------------- */
-  var DEMO = ['Meera', 'Aarav', 'Ananya', 'Kabir', 'Ishita', 'Rohan', 'Oliver', 'Zoya', 'मीरा', 'Vihaan', 'Sophia', 'Arjun', 'Tanvi',
-    'आरव', 'Emma', 'Farhan', 'Riya', 'Liam', 'Kunal', 'अनन्या', 'Aisha', 'Dev', 'Sneha', 'Noah', 'Priya', 'कबीर', 'Aditya', 'Sara', 'Vikram', 'राधिका'];
-  var demoIdx = hash(String(Date.now())) % DEMO.length;
+  // A shuffled deck of 300+ names (js/names.js). No name repeats until the whole deck is used; the deck survives reloads.
+  var DEMO = (window.SD_DEMO_NAMES && window.SD_DEMO_NAMES.length > 10) ? window.SD_DEMO_NAMES :
+    ['Meera', 'Aarav', 'Ananya', 'Kabir', 'Ishita', 'Rohan', 'Zoya', 'मीरा', 'Vihaan', 'Arjun', 'Tanvi', 'आरव', 'Riya', 'Kunal'];
+  var deck = store.get('deck', null);
+  function shuffleDeck() {
+    var a = DEMO.slice(), last = deck && deck.cards && deck.cards[deck.cards.length - 1];
+    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; }
+    if (a[0] === last) a.push(a.shift());
+    deck = { size: DEMO.length, cards: a, i: 0 }; store.set('deck', deck);
+  }
+  if (!deck || deck.size !== DEMO.length || !deck.cards || deck.i >= deck.cards.length) shuffleDeck();
+  function nextDemo() {
+    if (deck.i >= deck.cards.length) shuffleDeck();
+    for (var tries = 0; tries < 5; tries++) {
+      var n = deck.cards[deck.i++]; if (deck.i >= deck.cards.length) shuffleDeck();
+      var r = recent[n.toLowerCase()];
+      if (!r || Date.now() - r > DEDUPE_MS) { store.set('deck', deck); return n; } // skip a name a real viewer just had
+    }
+    store.set('deck', deck); return deck.cards[deck.i] || 'Meera';
+  }
   var demo = {
     shouldFeed: function () {
       if (cfg.mode !== 'live') return true;           // demo mode
@@ -402,8 +544,8 @@
       return cfg.demoQuiet && Date.now() - lastRealName > 60000;
     },
     feed: function () {
-      var n = DEMO[demoIdx++ % DEMO.length];
-      queue.push({ name: n, src: 'demo' }); renderQueue();
+      var n = nextDemo();
+      queue.push({ name: n, src: 'demo', kind: 'name' }); renderQueue();
     }
   };
 
@@ -430,7 +572,7 @@
   function report(msg) { lastError = new Date().toLocaleTimeString() + ' ' + msg; log('error', msg); }
 
   /* ---------------- chat: YouTube Data API v3 ---------------- */
-  var API = 'https://www.googleapis.com/youtube/v3/';
+  var API = 'https://www.googleapis.com/youtube/v3/', STREAM = 'https://youtube.googleapis.com/youtube/v3/liveChat/messages/stream';
   var BUDGET = 9500; // of 10,000 free units/day; liveChatMessages.list = 5 units, videos.list = 1, search.list uses its own bucket
   function ptParts() {
     try {
@@ -443,11 +585,17 @@
   function spend(u) { var p = ptParts(); if (quota.day !== p.day) quota = { day: p.day, used: 0 }; quota.used += u; store.set('quota', quota); }
   function unitsLeft() { var p = ptParts(); if (quota.day !== p.day) return BUDGET; return BUDGET - quota.used; }
 
+  /* Chat reading, v2.
+     - liveChatMessages.streamList: YouTube pushes new messages the moment they are posted (each call ~10 s, 5 units).
+     - Fast mode (back-to-back streams, names in 1-2 s) whenever people are watching or chatting and today's quota has room.
+     - Slow mode (one check every ~4 min) when nobody is watching, so the free 10,000 units last the whole day.
+     - Viewer count via videos.list (1 unit, every 2 min). Falls back to liveChatMessages.list if streaming fails. */
   var chat = {
-    healthy: false, chatId: null, pageToken: null, first: true, timer: null, backoff: 15000, lastPoll: null, nextMs: 0, polls: 0,
-    stop: function () { clearTimeout(chat.timer); chat.timer = null; chat.healthy = false; },
+    healthy: false, chatId: null, vid: '', pageToken: null, first: true, timer: null, vtimer: null, backoff: 15000, lastPoll: null, nextMs: 0, polls: 0,
+    viewers: null, lastMsgAt: 0, mode: '-', useList: false, streamFails: 0, run: 0, wake: null, seen: {}, seenQ: [],
+    stop: function () { clearTimeout(chat.timer); clearTimeout(chat.vtimer); chat.timer = null; chat.healthy = false; chat.run++; if (chat.abort) try { chat.abort.abort(); } catch (e) { } chat.mode = '-'; },
     start: function () {
-      chat.stop(); chat.chatId = null; chat.pageToken = null; chat.first = true; chat.backoff = 15000;
+      chat.stop(); chat.chatId = null; chat.pageToken = null; chat.first = true; chat.backoff = 15000; chat.viewers = null;
       if (cfg.mode !== 'live' || !cfg.key) return;
       chat.resolve();
     },
@@ -455,64 +603,160 @@
       spend(units);
       return fetch(API + path + '&key=' + encodeURIComponent(cfg.key), { cache: 'no-store' }).then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
-          if (!r.ok) { var reason = (j.error && j.error.errors && j.error.errors[0] && j.error.errors[0].reason) || ('http ' + r.status); var err = new Error(reason); err.status = r.status; throw err; }
+          if (!r.ok) { var reason = (j.error && j.error.errors && j.error.errors[0] && j.error.errors[0].reason) || (j.error && j.error.status) || ('http ' + r.status); var err = new Error(reason); err.status = r.status; throw err; }
           return j;
         });
       });
     },
     resolve: async function () {
+      var run = ++chat.run;
       try {
         var vid = cfg.vid;
         if (!vid && cfg.chan) vid = await chat.findLive();
-        if (!vid) throw new Error('video ID nahi mila');
+        if (!vid) throw new Error('video ID nahi mila (live abhi shuru hua ho toh 1-2 min ruko)');
         var j = await chat.call('videos?part=liveStreamingDetails&id=' + encodeURIComponent(vid), 1);
-        var it = j.items && j.items[0], id = it && it.liveStreamingDetails && it.liveStreamingDetails.activeLiveChatId;
+        var it = j.items && j.items[0], d = it && it.liveStreamingDetails, id = d && d.activeLiveChatId;
         if (!id) {
           if (cfg.chan) { var v2 = await chat.findLive(); if (v2 && v2 !== vid) { cfg.vid = v2; saveCfg(); return chat.resolve(); } }
           throw new Error('is video pe active live chat nahi hai');
         }
-        chat.chatId = id; chat.first = true; chat.pageToken = null; chat.backoff = 15000;
-        chat.poll();
-      } catch (e) { chat.fail(e, 60000); }
+        if (run !== chat.run) return;
+        chat.vid = vid; chat.chatId = id; chat.first = true; chat.pageToken = null; chat.backoff = 15000;
+        chat.setViewers(d);
+        chat.vtimer = setTimeout(chat.checkViewers, 120000);
+        chat.loop(run);
+      } catch (e) { chat.fail(e, 60000, true); }
     },
     findLive: async function () {
       var j = await chat.call('search?part=id&type=video&eventType=live&channelId=' + encodeURIComponent(cfg.chan), 0);
       return j.items && j.items[0] && j.items[0].id && j.items[0].id.videoId;
     },
-    poll: async function () {
-      if (cfg.mode !== 'live') return;
-      if (unitsLeft() < 5) { report('aaj ka free quota khatam; reset Pacific midnight pe (IST dopahar ~12:30-1:30)'); chat.healthy = false; chat.timer = setTimeout(chat.poll, Math.min(ptParts().secsLeft * 1000 + 60000, 3600000)); return; }
+    setViewers: function (d) {
+      var v = d && d.concurrentViewers; chat.viewers = v == null ? null : +v;
+      $('viewers').textContent = chat.viewers >= 2 ? chat.viewers + ' log diary dekh rahe hain' : '';
+      $('pViewers').textContent = $('viewers').textContent;
+    },
+    checkViewers: async function () {
+      if (cfg.mode !== 'live' || !chat.vid) return;
       try {
-        var q = 'liveChat/messages?liveChatId=' + encodeURIComponent(chat.chatId) + '&part=snippet,authorDetails&maxResults=200' + (chat.pageToken ? '&pageToken=' + encodeURIComponent(chat.pageToken) : '');
-        var j = await chat.call(q, 5);
-        chat.pageToken = j.nextPageToken || chat.pageToken; chat.lastPoll = new Date(); chat.polls++;
-        chat.healthy = true; chat.backoff = 15000;
-        if (chat.first) { chat.first = false; log('backlog skipped', (j.items || []).length); }
-        else (j.items || []).forEach(function (m) {
-          var sn = m.snippet || {}, au = m.authorDetails || {};
-          if (sn.type && sn.type !== 'textMessageEvent') return;
-          var txt = sn.displayMessage || (sn.textMessageDetails && sn.textMessageDetails.messageText) || '';
-          offer(txt, au.channelId || sn.authorChannelId || '', 'chat');
-        });
-        chat.timer = setTimeout(chat.poll, chat.interval(j.pollingIntervalMillis));
-      } catch (e) {
-        if (e.message === 'quotaExceeded' || e.message === 'dailyLimitExceeded') { quota.used = BUDGET; store.set('quota', quota); return chat.fail(e, Math.min(ptParts().secsLeft * 1000 + 60000, 3600000)); }
-        if (/liveChatEnded|liveChatNotFound|liveChatDisabled|forbidden/i.test(e.message)) return chat.fail(e, 120000, true);
-        chat.fail(e, chat.backoff); chat.backoff = Math.min(chat.backoff * 2, 300000);
+        if (unitsLeft() > 50) {
+          var j = await chat.call('videos?part=liveStreamingDetails&id=' + encodeURIComponent(chat.vid), 1);
+          var d = j.items && j.items[0] && j.items[0].liveStreamingDetails;
+          if (d && d.actualEndTime && !d.activeLiveChatId) { report('live khatam; naya live dhoondh rahi hoon'); cfg.vid = ''; saveCfg(); return chat.start(); }
+          var was = chat.viewers; chat.setViewers(d);
+          if (!was && chat.viewers > 0 && chat.wake) chat.wake();   // someone arrived -> switch to fast now
+        }
+      } catch (e) { log('viewers', e.message); }
+      chat.vtimer = setTimeout(chat.checkViewers, 120000);
+    },
+    // ---- budget: keep enough for slow mode until the Pacific-midnight reset, spend the rest on fast mode
+    gap: function () {
+      var p = ptParts(), left = unitsLeft(), now = Date.now();
+      var reserve = p.secsLeft / 240 * 5 + p.secsLeft / 120;            // slow mode + viewer checks till reset
+      var active = chat.viewers == null || chat.viewers > 0 || now - chat.lastMsgAt < 5 * 60000 || queue.some(function (q) { return q.src === 'chat'; });
+      var paced = p.secsLeft * 1000 / Math.max(1, left / 5);              // even spread of what is left
+      var callMs = chat.useList ? 0 : 10000;                              // a stream call itself stays open ~10 s
+      if (active && left - reserve > 25) { chat.mode = 'FAST'; return chat.useList ? 8000 : 300; }
+      if (active) { chat.mode = 'paced'; return Math.max(chat.useList ? 8000 : 1500, paced - callMs); }
+      chat.mode = 'slow (koi viewer nahi)'; return Math.max(240000 - callMs, paced - callMs);
+    },
+    loop: async function (run) {
+      while (run === chat.run && cfg.mode === 'live') {
+        if (unitsLeft() < 5) {
+          report('aaj ka free quota khatam; reset Pacific midnight pe (IST dopahar ~12:30-1:30). Tab tak demo naam.');
+          chat.healthy = false; chat.mode = 'quota khatam';
+          await chat.wait(Math.min(ptParts().secsLeft * 1000 + 60000, 3600000), run); continue;
+        }
+        try {
+          if (chat.useList) await chat.listOnce(); else await chat.streamOnce(run);
+          chat.healthy = true; chat.backoff = 15000; chat.streamFails = 0;
+        } catch (e) {
+          if (run !== chat.run) return;
+          if (e.message === 'quotaExceeded' || e.message === 'dailyLimitExceeded' || e.message === 'RESOURCE_EXHAUSTED') { quota.used = BUDGET; store.set('quota', quota); continue; }
+          if (/liveChatEnded|liveChatNotFound|liveChatDisabled|forbidden|NOT_FOUND|FAILED_PRECONDITION/i.test(e.message)) return chat.fail(e, 120000, true);
+          if (!chat.useList && ++chat.streamFails >= 3) { chat.useList = true; report('stream nahi chala (' + e.message + '); normal polling pe aa gayi'); continue; }
+          chat.healthy = false; report('chat: ' + e.message);
+          await chat.wait(chat.backoff, run); chat.backoff = Math.min(chat.backoff * 2, 300000); continue;
+        }
+        var g = chat.gap(); chat.nextMs = g;
+        if (g > 400) await chat.wait(g, run);
       }
     },
-    interval: function (apiMs) {
-      // never faster than 8s; never faster than YouTube asks; and paced so the free quota lasts until the daily reset
-      var userMin = Math.max(8000, (+cfg.minPoll || 8) * 1000);
-      if (TEST && params.get('pollms')) userMin = +params.get('pollms');
-      var p = ptParts(), polls = Math.max(1, unitsLeft() / 5), pace = p.secsLeft * 1000 / polls;
-      chat.nextMs = Math.round(Math.max(userMin, apiMs || 0, TEST && params.get('pollms') ? 0 : pace));
-      return chat.nextMs;
+    wait: function (ms, run) {
+      return new Promise(function (res) {
+        var done = function () { clearTimeout(chat.timer); chat.wake = null; res(); };
+        chat.wake = done; chat.timer = setTimeout(done, ms);
+      });
+    },
+    handle: function (items) {
+      var fresh = chat.first, cutoff = Date.now() - 120000;
+      (items || []).forEach(function (m) {
+        if (m.id) { if (chat.seen[m.id]) return; chat.seen[m.id] = 1; chat.seenQ.push(m.id); if (chat.seenQ.length > 600) delete chat.seen[chat.seenQ.shift()]; }
+        var sn = m.snippet || {}, au = m.authorDetails || {};
+        // first batch after connecting = recent history: keep only the last 2 minutes
+        if (fresh && sn.publishedAt && Date.parse(sn.publishedAt) < cutoff) return;
+        var meta = { who: au.displayName || '', img: au.profileImageUrl || '' }, txt = '';
+        if (!sn.type || sn.type === 'textMessageEvent') txt = sn.displayMessage || (sn.textMessageDetails && sn.textMessageDetails.messageText) || '';
+        else if (sn.type === 'superChatEvent') { var sc = sn.superChatDetails || {}; meta.superchat = sc.amountDisplayString || 'Super Chat'; txt = sc.userComment || ''; }
+        else if (sn.type === 'superStickerEvent') { var ss = sn.superStickerDetails || {}; meta.superchat = ss.amountDisplayString || 'Super Sticker'; txt = ''; }
+        else return;
+        chat.lastMsgAt = Date.now();
+        offer(txt, au.channelId || sn.authorChannelId || '', 'chat', meta);
+      });
+      chat.first = false;
+    },
+    streamOnce: async function (run) {
+      var url = STREAM + '?liveChatId=' + encodeURIComponent(chat.chatId) + '&part=snippet&part=authorDetails&maxResults=200&profileImageSize=88' +
+        (chat.pageToken ? '&pageToken=' + encodeURIComponent(chat.pageToken) : '') + '&key=' + encodeURIComponent(cfg.key);
+      spend(5);
+      var ac = new AbortController(); chat.abort = ac;
+      var kill = setTimeout(function () { try { ac.abort(); } catch (e) { } }, 35000);
+      try {
+        var r = await fetch(url, { cache: 'no-store', signal: ac.signal });
+        if (!r.ok) {
+          var j = await r.json().catch(function () { return {}; });
+          var e0 = Array.isArray(j) ? j[0] : j, er = e0 && e0.error;
+          var err = new Error((er && er.errors && er.errors[0] && er.errors[0].reason) || (er && er.status) || ('http ' + r.status)); err.status = r.status; throw err;
+        }
+        chat.lastPoll = new Date(); chat.polls++; chat.healthy = true;
+        var onObj = function (o) {
+          if (run !== chat.run) return;
+          if (o.error) { var e2 = new Error((o.error.errors && o.error.errors[0] && o.error.errors[0].reason) || o.error.status || 'stream error'); throw e2; }
+          if (o.nextPageToken) chat.pageToken = o.nextPageToken;
+          chat.handle(o.items);
+        };
+        if (r.body && r.body.getReader) {
+          var reader = r.body.getReader(), dec = new TextDecoder(), buf = '', depth = 0, inStr = false, esc = false, start = -1;
+          for (;;) {
+            var c = await reader.read(); if (c.done) break;
+            var chunk = dec.decode(c.value, { stream: true }), base = buf.length; buf += chunk;
+            for (var i = base; i < buf.length; i++) {
+              var ch = buf[i];
+              if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+              if (ch === '"') inStr = true;
+              else if (ch === '{') { if (depth === 0) start = i; depth++; }
+              else if (ch === '}') { depth--; if (depth === 0 && start >= 0) { onObj(JSON.parse(buf.slice(start, i + 1))); buf = buf.slice(i + 1); i = -1; start = -1; } }
+            }
+          }
+        } else {
+          var all = await r.json(); (Array.isArray(all) ? all : [all]).forEach(onObj);
+        }
+      } catch (e) {
+        if (e.name === 'AbortError' && run !== chat.run) return;
+        if (e.name === 'AbortError') return;     // our own 35 s safety cut, just reconnect
+        throw e;
+      } finally { clearTimeout(kill); }
+    },
+    listOnce: async function () {
+      var q = 'liveChat/messages?liveChatId=' + encodeURIComponent(chat.chatId) + '&part=snippet,authorDetails&maxResults=200' + (chat.pageToken ? '&pageToken=' + encodeURIComponent(chat.pageToken) : '');
+      var j = await chat.call(q, 5);
+      chat.pageToken = j.nextPageToken || chat.pageToken; chat.lastPoll = new Date(); chat.polls++;
+      chat.handle(j.items);
     },
     fail: function (e, retryMs, reresolve) {
       chat.healthy = false; report('chat: ' + (e && e.message || e));
-      clearTimeout(chat.timer);
-      chat.timer = setTimeout(reresolve || !chat.chatId ? chat.resolve : chat.poll, retryMs);
+      clearTimeout(chat.timer); clearTimeout(chat.vtimer); var run = ++chat.run;
+      chat.timer = setTimeout(function () { if (run === chat.run) chat.resolve(); }, retryMs);
     }
   };
 
@@ -556,7 +800,15 @@
         g.gain.setValueAtTime(.9, t); g.gain.exponentialRampToValueAtTime(.0001, t + .32); o.connect(g); g.connect(master); o.start(t); o.stop(t + .35);
         burst(700, 'lowpass', .09, .5);
       },
-      swish: function () { burst(1400, 'bandpass', .45, .12, .7); }
+      swish: function () { burst(1400, 'bandpass', .45, .12, .7); },
+      tone: function (f, dur, gain, type, at) {
+        if (!ac) return; var o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + (at || 0);
+        o.type = type || 'sine'; o.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+        o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + .05);
+      },
+      chime: function () { var me = this; [1568, 1976, 2349, 3136].forEach(function (f, i) { me.tone(f, 1.4, .09, 'sine', i * .09); me.tone(f * 2.01, .7, .03, 'sine', i * .09); }); },
+      bell: function () { var me = this; [0, 1.6].forEach(function (at) { me.tone(98, 3.2, .35, 'sine', at); me.tone(196.5, 2.4, .12, 'triangle', at); me.tone(293, 1.8, .06, 'sine', at); }); }
     };
   })();
 
@@ -626,17 +878,18 @@
   });
   $('btnReset').addEventListener('click', function () {
     hist = []; store.set('history', hist); renderHistory(false);
-    counter = { day: todayKey(), n: 0 }; store.set('counter', counter); setCount(0); updateStatus();
+    counter = { day: todayKey(), n: 0 }; store.set('counter', counter); setCount(0); renderGoal(); updateStatus();
   });
   function updateStatus() {
     var lines = [
       'Mode: ' + (cfg.mode === 'live' ? 'LIVE chat' : 'DEMO'),
       'Chat: ' + (cfg.mode !== 'live' ? '-' : chat.healthy ? 'connected' : 'connecting / error'),
       'Chat ID mila: ' + (chat.chatId ? 'haan' : 'nahi'),
-      'Last poll: ' + (chat.lastPoll ? chat.lastPoll.toLocaleTimeString() : '-') + (chat.nextMs ? '  (agla ~' + Math.round(chat.nextMs / 1000) + 's)' : ''),
+      'Speed: ' + (cfg.mode !== 'live' ? '-' : chat.mode) + (chat.useList ? ' (polling)' : ' (stream)') + '   Viewers: ' + (chat.viewers == null ? '?' : chat.viewers),
+      'Last check: ' + (chat.lastPoll ? chat.lastPoll.toLocaleTimeString() : '-') + (chat.nextMs > 1000 ? '  (agla ~' + Math.round(chat.nextMs / 1000) + 's)' : ''),
       'Aaj ka quota (est.): ' + Math.max(0, BUDGET - unitsLeft()) + ' / ' + BUDGET + ' units',
       'Queue: ' + queue.length + '   Likh rahi: ' + (state.current || '-'),
-      'Naam mile: ' + stats.accepted + '   Filter hue: ' + stats.rejected,
+      'Naam mile: ' + stats.accepted + '   Filter hue: ' + stats.rejected + '   Jodi: ' + stats.jodi + '   Super Chat: ' + stats.superchat,
       'Wake lock: ' + (wake ? 'on' : 'off'),
       'Last error: ' + (lastError || '-')
     ];
@@ -646,11 +899,12 @@
   setInterval(function () { if (!sheet.hidden) updateStatus(); }, 1000);
 
   /* ---------------- debug / test hooks ---------------- */
-  window.SD = { offer: offer, extractName: extractName, queue: queue, stats: stats, chat: chat, cfg: cfg, state: state, prophecyFor: prophecyFor,
+  window.SD = { offer: offer, parseJodi: parseJodi, banner: banner, flash: flash, ritual: ritual, extractName: extractName, queue: queue, stats: stats, chat: chat, cfg: cfg, state: state, prophecyFor: prophecyFor,
     get error() { return lastError; }, homography: HM, toStage: toStage };
 
   /* ---------------- go ---------------- */
   var ready = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+  renderGoal(); ritual.tick(); setInterval(ritual.tick, 15000);
   Promise.all([ready, ensureFont('Meera'), ensureFont('मीरा')]).then(function () {
     if (cfg.mode === 'live') chat.start();
     loop();

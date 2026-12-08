@@ -156,3 +156,60 @@ body.portrait .p-ui{display:flex;flex-direction:column}
 .p-credit{font-family:var(--title);font-weight:600;font-size:3vw;letter-spacing:.06em;color:#5a2a1e;margin-top:1vh}
 
 @media (prefers-reduced-motion:reduce){#world,.note,.sticky,.ink-shimmer{animation:none}}
+
+/* ---------------- v2: banner, toast, goal, ritual, gold ---------------- */
+.note-goal{font-family:var(--hand);font-size:16px;line-height:1.1;color:#5a2a1e;margin-top:4px}
+.note-goal i{display:block;height:7px;margin-top:3px;border-radius:4px;background:rgba(138,59,34,.18);overflow:hidden}
+.note-goal em{display:block;height:100%;width:4%;border-radius:4px;background:linear-gradient(90deg,#9e1b1f,#d9a23a);transition:width 1s ease}
+.cta-3{font-family:var(--hand);font-size:19px;line-height:1.15;margin-top:8px;color:#5a2a1e}
+.cta-3 b{color:#7a1420;font-weight:400}
+
+#banner{position:absolute;left:960px;top:36px;transform:translateX(-50%) translateY(-24px) scale(.96);opacity:0;
+  display:flex;align-items:center;gap:18px;padding:14px 34px 14px 18px;border-radius:999px;white-space:nowrap;
+  background:rgba(30,5,9,.78);border:2px solid rgba(246,214,170,.55);color:#fbefdc;
+  box-shadow:0 14px 40px rgba(40,0,10,.45);transition:opacity .5s ease,transform .5s cubic-bezier(.2,.8,.3,1.2);pointer-events:none}
+#banner.on{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}
+#banner img{width:64px;height:64px;border-radius:50%;border:3px solid #f2d9a8;object-fit:cover}
+#banner div{display:flex;flex-direction:column;align-items:flex-start}
+#banner b{font-family:var(--title);font-weight:600;font-size:34px;letter-spacing:.06em;line-height:1.1}
+#banner small{font-family:var(--hand);font-size:26px;color:#f3cfc4;line-height:1.1}
+#banner.gold{background:linear-gradient(135deg,rgba(60,30,4,.88),rgba(120,70,10,.88));border-color:#f7d27a;
+  box-shadow:0 0 50px rgba(255,190,70,.55),0 14px 40px rgba(40,0,10,.45)}
+#banner.gold b{color:#ffe7a6;text-shadow:0 0 18px rgba(255,200,90,.8)}
+
+#toast{position:absolute;left:408px;top:500px;max-width:520px;display:flex;align-items:center;gap:12px;padding:10px 22px 10px 10px;
+  border-radius:16px;background:rgba(255,248,234,.94);color:#3b1a12;font-family:var(--hand);font-size:28px;line-height:1.1;
+  box-shadow:0 10px 26px rgba(60,0,12,.35);opacity:0;visibility:hidden;transform:translateY(16px) rotate(-1.5deg);transition:opacity .4s,transform .4s,visibility .4s;pointer-events:none}
+#toast.on{opacity:1;visibility:visible;transform:translateY(0) rotate(-1.5deg)}
+#toast img{width:46px;height:46px;border-radius:50%;object-fit:cover;flex:none}
+#toast.gold{background:linear-gradient(135deg,#fff3cf,#f6d684)}
+
+#wallInfo{position:absolute;left:44px;top:238px;width:360px;text-align:left;pointer-events:none;transform:rotate(-1.5deg)}
+#ritualText,#viewers{font-family:var(--hand);font-size:27px;line-height:1.2;color:#fbe6d8;text-shadow:0 2px 8px rgba(40,0,10,.75)}
+#viewers{font-size:23px;color:#f3cfc4;margin-top:2px}
+#ritualText.hot{color:#ffd77a;text-shadow:0 0 16px rgba(255,170,60,.9),0 2px 8px rgba(40,0,10,.75);animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.65}}
+
+/* Shraap ki Ghadi: the room darkens, the candle burns hot */
+#world::after{content:'';position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 3s ease;
+  background:radial-gradient(ellipse 70% 80% at 51% 28%,rgba(255,140,50,.10) 0%,rgba(60,0,10,.25) 35%,rgba(15,0,4,.72) 80%)}
+body.ritual #world::after{opacity:1;animation:dread 5s ease-in-out infinite}
+@keyframes dread{0%,100%{opacity:1}50%{opacity:.8}}
+body.ritual .flame{scale:1.35;filter:drop-shadow(0 0 16px rgba(255,150,40,.95))}
+body.ritual .glow-candle{scale:1.4}
+
+/* golden kismat */
+#prophecy.gold{color:#7a4a05;text-shadow:0 0 12px rgba(255,200,80,.55)}
+#seal.gold{filter:sepia(1) saturate(4) hue-rotate(-12deg) brightness(1.25) drop-shadow(0 0 22px rgba(255,190,60,.9))}
+#queueList li.gold{color:#9a6a06}
+.p-name.gold{color:#b07a10;text-shadow:0 0 18px rgba(255,190,70,.7)}
+.p-prophecy.gold{color:#7a4a05}
+.p-label.gold{color:#a8700a}
+
+/* portrait extras */
+.p-extra{display:flex;flex-direction:column;align-items:center;margin-top:.8vh;font-family:var(--hand);font-size:3.8vw;color:#f3cfc4}
+#pRitual.hot{color:#ffd77a;animation:pulse 1.6s ease-in-out infinite}
+#pToast{font-family:var(--hand);font-size:4.4vw;color:#3b1a12;background:rgba(255,248,234,.94);border-radius:3vw;padding:.6vh 4vw;margin-top:1vh;
+  opacity:0;visibility:hidden;transform:translateY(1vh);transition:opacity .4s,transform .4s,visibility .4s}
+#pToast.on{opacity:1;visibility:visible;transform:none}
+#pGoal{display:block;font-size:3.2vw;margin-top:.4vh}

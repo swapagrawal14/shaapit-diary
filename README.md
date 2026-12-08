@@ -30,6 +30,18 @@ Runs fully free, from just a phone: the page reads live chat, the phone streams 
 | ![Older names on the left page](docs/media/history.jpg) | ![Hindi name in Devanagari calligraphy](docs/media/hindi.jpg) |
 | Every name moves to the left page, fading with age. | Devanagari names get their own calligraphy font. |
 
+## 🆕 v2 — fast names + viewer magic
+
+- **Names in 1–2 seconds** — reads chat with YouTube's `liveChatMessages.streamList` (messages are pushed, not polled). Fast mode runs whenever people are watching or chatting; when nobody is watching it drops to one check every ~4 min, so the free quota lasts the whole day. Falls back to normal polling automatically.
+- **"Tum line mein #3 ho"** — every accepted viewer gets a note with their YouTube photo and their place in line; a banner shows whose kismat is being written.
+- **Legendary kismat** — about 1 in 25 names gets golden ink, a golden seal, a chime and a special prophecy (guaranteed at least once every 30 real names).
+- **Jodi mode** — `!jodi Rahul Priya` or `Rahul + Priya` writes both names with a playful match %.
+- **Super Chat / Super Sticker = golden page** — jumps the line and always gets the legendary treatment.
+- **Diary ka Raaz** — milestone goal on the queue note (10, 25, 50, 100… names a day); hitting it unlocks a secret page.
+- **Shraap ki Ghadi** — first 5 minutes of every hour: the room darkens, the candle burns hot, golden kismat is 6× more likely. A countdown on the wall keeps people around.
+- **Fresh demo names** — 300+ Indian and global names (English + Devanagari) in a shuffled deck; no repeats until the deck is used up. Edit `js/names.js`.
+- **Live viewer count** on the wall when 2+ people are watching.
+
 ## ✨ Features
 
 - **Live calligraphy** — Great Vibes for English, Amita for Hindi; the quill tip follows the ink as it writes.
@@ -59,7 +71,8 @@ Runs fully free, from just a phone: the page reads live chat, the phone streams 
 | What | Where |
 |---|---|
 | Blocked words | `js/blocklist.js` |
-| Prophecies (`{name}` inserts the viewer's name) | `js/prophecies.js` |
+| Prophecies (`{name}` inserts the viewer's name), legendary, jodi and raaz lines | `js/prophecies.js` |
+| Demo names | `js/names.js` |
 | Scene, timing, chat logic | `js/app.js` |
 | Look & layout | `css/style.css` |
 
